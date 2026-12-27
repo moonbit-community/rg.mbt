@@ -1302,21 +1302,13 @@ fn Parser::parse_unicode_class(self : Parser) -> ClassUnicode raise SyntaxError 
     let kind = if name.find("!=") is Some(i) {
       ClassUnicodeKind::NamedValue(
         NotEqual,
-        name.clamped_view(end=i).to_owned(),
-        name.clamped_view(start=i + 2).to_owned(),
+        name[:i].to_owned(),
+        name[i + 2:].to_owned(),
       )
     } else if name.find(":") is Some(i) {
-      NamedValue(
-        Colon,
-        name.clamped_view(end=i).to_owned(),
-        name.clamped_view(start=i + 1).to_owned(),
-      )
+      NamedValue(Colon, name[:i].to_owned(), name[i + 1:].to_owned())
     } else if name.find("=") is Some(i) {
-      NamedValue(
-        Equal,
-        name.clamped_view(end=i).to_owned(),
-        name.clamped_view(start=i + 1).to_owned(),
-      )
+      NamedValue(Equal, name[:i].to_owned(), name[i + 1:].to_owned())
     } else {
       Named(name)
     }

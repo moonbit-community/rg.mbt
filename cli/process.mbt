@@ -1,5 +1,6 @@
 ///|
 /// An error from running a command.
+#derive(Debug)
 pub suberror CommandError {
   /// An I/O error (e.g. the command could not be spawned).
   CommandIo(@sys.IOError)
@@ -7,12 +8,12 @@ pub suberror CommandError {
   CommandStderr(Bytes)
   /// Some other error message.
   CommandOther(String)
-} derive(Debug)
+}
 
 ///|
 pub fn CommandError::to_string(self : CommandError) -> String {
   match self {
-    CommandIo(e) => e.to_string()
+    CommandIo(e) => Show::to_string(e)
     CommandOther(s) => s
     CommandStderr(bytes) => {
       let msg = @utf8.decode_lossy(bytes)
@@ -35,10 +36,10 @@ pub impl Show for CommandError with fn output(self, logger) {
 /// Reads the stdout of a command as it runs (like grep-cli's
 /// `CommandReader`): stopping early closes the command's stdout, which
 /// makes a well-behaved command exit.
-pub struct CommandReader {
-  priv child : @sys.Process
-  priv mut eof : Bool
-  priv mut closed : Bool
+struct CommandReader {
+  child : @sys.Process
+  mut eof : Bool
+  mut closed : Bool
 }
 
 ///|
@@ -106,7 +107,7 @@ pub fn CommandReader::read_to_end(
     if n == 0 {
       break
     }
-    out.write_bytes(chunk.unsafe_reinterpret_as_bytes()[0:n])
+    out.write_bytesview(chunk.unsafe_reinterpret_as_bytes()[0:n])
   }
   out.to_bytes()
 }

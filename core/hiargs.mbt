@@ -51,78 +51,78 @@ fn Paths::is_only_stdin(self : Paths) -> Bool {
 
 ///|
 /// High level arguments derived from the low level flags.
-pub struct HiArgs {
-  priv mode : Mode
-  priv patterns : Array[String]
-  priv paths : Paths
+struct HiArgs {
+  mode : Mode
+  patterns : Array[String]
+  paths : Paths
   /// Whether files are searched as a whole, like ripgrep does when it uses
   /// memory maps (which changes binary detection; see `MmapChoice`).
-  priv mmap : Bool
-  priv binary : BinaryDetectionPair
-  priv boundary : BoundaryMode?
-  priv buffer : BufferMode
-  priv byte_offset : Bool
-  priv case : CaseMode
-  priv color : ColorChoice
-  priv colors : @printer.ColorSpecs
-  priv column : Bool
-  priv context : ContextMode
-  priv context_separator : Bytes?
-  priv crlf : Bool
-  priv cwd : String
-  priv dfa_size_limit : UInt64?
-  priv encoding : EncodingMode
-  priv engine : EngineChoice
-  priv field_context_separator : Bytes
-  priv field_match_separator : Bytes
-  priv file_separator : Bytes?
-  priv fixed_strings : Bool
-  priv follow : Bool
-  priv globs : @ignore.Override
-  priv heading : Bool
-  priv hidden : Bool
-  priv hyperlink_config : @printer.HyperlinkConfig
-  priv ignore_file_case_insensitive : Bool
-  priv ignore_file : Array[String]
-  priv include_zero : Bool
-  priv invert_match : Bool
-  priv is_terminal_stdout : Bool
-  priv line_number : Bool
-  priv max_columns : UInt64?
-  priv max_columns_preview : Bool
-  priv max_count : UInt64?
-  priv max_depth : Int32?
-  priv max_filesize : UInt64?
-  priv multiline : Bool
-  priv multiline_dotall : Bool
-  priv no_ignore_dot : Bool
-  priv no_ignore_exclude : Bool
-  priv no_ignore_files : Bool
-  priv no_ignore_global : Bool
-  priv no_ignore_parent : Bool
-  priv no_ignore_vcs : Bool
-  priv no_require_git : Bool
-  priv no_unicode : Bool
-  priv null_data : Bool
-  priv one_file_system : Bool
-  priv only_matching : Bool
-  priv path_separator : Byte?
-  priv path_terminator : Byte?
-  priv pre : String?
-  priv pre_globs : @ignore.Override
-  priv quiet : Bool
-  priv quit_after_match : Bool
-  priv regex_size_limit : UInt64?
-  priv replace : Bytes?
-  priv search_zip : Bool
-  priv sort : SortMode?
-  priv stats : @printer.Stats?
-  priv stop_on_nonmatch : Bool
-  priv threads : Int32
-  priv trim : Bool
-  priv types : @ignore.Types
-  priv vimgrep : Bool
-  priv with_filename : Bool
+  mmap : Bool
+  binary : BinaryDetectionPair
+  boundary : BoundaryMode?
+  buffer : BufferMode
+  byte_offset : Bool
+  case : CaseMode
+  color : ColorChoice
+  colors : @printer.ColorSpecs
+  column : Bool
+  context : ContextMode
+  context_separator : Bytes?
+  crlf : Bool
+  cwd : String
+  dfa_size_limit : UInt64?
+  encoding : EncodingMode
+  engine : EngineChoice
+  field_context_separator : Bytes
+  field_match_separator : Bytes
+  file_separator : Bytes?
+  fixed_strings : Bool
+  follow : Bool
+  globs : @ignore.Override
+  heading : Bool
+  hidden : Bool
+  hyperlink_config : @printer.HyperlinkConfig
+  ignore_file_case_insensitive : Bool
+  ignore_file : Array[String]
+  include_zero : Bool
+  invert_match : Bool
+  is_terminal_stdout : Bool
+  line_number : Bool
+  max_columns : UInt64?
+  max_columns_preview : Bool
+  max_count : UInt64?
+  max_depth : Int32?
+  max_filesize : UInt64?
+  multiline : Bool
+  multiline_dotall : Bool
+  no_ignore_dot : Bool
+  no_ignore_exclude : Bool
+  no_ignore_files : Bool
+  no_ignore_global : Bool
+  no_ignore_parent : Bool
+  no_ignore_vcs : Bool
+  no_require_git : Bool
+  no_unicode : Bool
+  null_data : Bool
+  one_file_system : Bool
+  only_matching : Bool
+  path_separator : Byte?
+  path_terminator : Byte?
+  pre : String?
+  pre_globs : @ignore.Override
+  quiet : Bool
+  quit_after_match : Bool
+  regex_size_limit : UInt64?
+  replace : Bytes?
+  search_zip : Bool
+  sort : SortMode?
+  stats : @printer.Stats?
+  stop_on_nonmatch : Bool
+  threads : Int32
+  trim : Bool
+  types : @ignore.Types
+  vimgrep : Bool
+  with_filename : Bool
 }
 
 ///|

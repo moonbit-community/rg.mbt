@@ -14,18 +14,20 @@
 /// Note that not all matches necessarily correspond to a specific glob. For
 /// example, if there are one or more whitelist globs and a file path doesn't
 /// match any glob in the set, then the file path is considered to be ignored.
+#derive(Debug)
 pub(all) enum OverrideGlob {
   /// No glob matched, but the file path should still be ignored.
   UnmatchedIgnore
   /// A glob matched.
   Matched(GitignoreGlob)
-} derive(Debug)
+}
 
 ///|
 /// Manages a set of overrides provided explicitly by the end user.
-pub struct Override {
-  priv gi : Gitignore
-} derive(Debug)
+#derive(Debug)
+struct Override {
+  gi : Gitignore
+}
 
 ///|
 /// Returns an empty matcher that never matches any file path.
@@ -97,8 +99,8 @@ pub fn Override::matched(
 
 ///|
 /// Builds a matcher for a set of glob overrides.
-pub struct OverrideBuilder {
-  priv builder : GitignoreBuilder
+struct OverrideBuilder {
+  builder : GitignoreBuilder
 }
 
 ///|

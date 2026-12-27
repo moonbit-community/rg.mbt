@@ -1,9 +1,10 @@
 ///|
 /// Information passed to a sink when a search finishes.
+#derive(Debug)
 pub(all) struct SinkFinish {
   byte_count : Int64
   binary_byte_offset : Int64?
-} derive(Debug)
+}
 
 ///|
 /// A matching line (or lines, in multi-line mode). The matched bytes are
@@ -39,11 +40,12 @@ pub fn SinkMatch::lines(self : SinkMatch) -> Array[Bytes] {
 
 ///|
 /// The kind of context line.
+#derive(Debug, Eq)
 pub(all) enum SinkContextKind {
   Before
   After
   Other
-} derive(Debug, Eq)
+}
 
 ///|
 /// A context line.
@@ -111,8 +113,8 @@ impl Sink with fn finish(_self, _searcher, _finish) {
 ///|
 /// A sink that calls a function with the line number and the (lossily
 /// decoded) matched text.
-pub struct Lossy {
-  priv f : (Int64, String) -> Bool raise
+struct Lossy {
+  f : (Int64, String) -> Bool raise
 }
 
 ///|
@@ -130,8 +132,8 @@ pub impl Sink for Lossy with fn matched(self, _searcher, mat) {
 
 ///|
 /// A sink that calls a function with the line number and matched bytes.
-pub struct BytesSink {
-  priv f : (Int64, Bytes) -> Bool raise
+struct BytesSink {
+  f : (Int64, Bytes) -> Bool raise
 }
 
 ///|

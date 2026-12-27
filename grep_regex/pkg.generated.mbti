@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbit-community/rg/grep_regex"
 
 import {
@@ -10,14 +10,16 @@ import {
 // Values
 
 // Errors
+#derive(@debug.Debug)
 pub suberror GrepRegexError {
   GrepRegexError(GrepRegexErrorKind)
-} derive(@debug.Debug)
+}
 pub fn GrepRegexError::kind(Self) -> GrepRegexErrorKind
 pub fn GrepRegexError::to_string(Self) -> String
 pub impl Show for GrepRegexError
 
 // Types and methods
+#derive(@debug.Debug)
 pub(all) struct Config {
   case_insensitive : Bool
   case_smart : Bool
@@ -36,28 +38,25 @@ pub(all) struct Config {
   word : Bool
   fixed_strings : Bool
   whole_line : Bool
-} derive(@debug.Debug)
+}
 pub fn Config::default() -> Self
 
+#derive(Eq, @debug.Debug)
 pub(all) enum GrepRegexErrorKind {
   Regex(String)
   NotAllowed(String)
   InvalidLineTerminator(Byte)
   Banned(Byte)
-} derive(Eq, @debug.Debug)
-
-pub struct RegexMatcher {
-  // private fields
 }
+
+type RegexMatcher
 pub fn RegexMatcher::has_fast_line_regex(Self) -> Bool
 pub fn RegexMatcher::hir(Self) -> @syntax.Hir
 pub fn RegexMatcher::new(String) -> Self raise GrepRegexError
 pub fn RegexMatcher::new_line_matcher(String) -> Self raise GrepRegexError
 pub impl @matcher.Matcher for RegexMatcher
 
-pub struct RegexMatcherBuilder {
-  // private fields
-}
+type RegexMatcherBuilder
 pub fn RegexMatcherBuilder::ban_byte(Self, Byte?) -> Self
 pub fn RegexMatcherBuilder::build(Self, String) -> RegexMatcher raise GrepRegexError
 pub fn RegexMatcherBuilder::build_literals(Self, Array[String]) -> RegexMatcher raise GrepRegexError

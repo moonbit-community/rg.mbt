@@ -16,5 +16,5 @@ if [ -z "$opt" ]; then
   echo "neither moon-wasm-opt nor wasm-opt was found" >&2
   exit 1
 fi
-"$opt" --all-features -O3 -aimfs=20 "$dir/rg.wasm" -o "$dir/rg.opt.wasm"
+"$opt" --all-features --disable-gc -O3 -aimfs=20 "$dir/rg.wasm" -o "$dir/rg.opt.wasm"
 echo "$dir/rg.opt.wasm"

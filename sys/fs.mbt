@@ -200,7 +200,7 @@ pub fn run_command(
     if n == 0 {
       break
     }
-    out.write_bytes(chunk.unsafe_reinterpret_as_bytes()[0:n])
+    out.write_bytesview(chunk.unsafe_reinterpret_as_bytes()[0:n])
   }
   let (status, stderr) = child.finish()
   { status, stdout: out.to_bytes(), stderr, }

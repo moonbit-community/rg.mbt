@@ -7,9 +7,9 @@ priv struct DecompressionCommand {
 
 ///|
 /// A builder for a matcher that maps file paths to decompression commands.
-pub struct DecompressionMatcherBuilder {
-  priv commands : Array[DecompressionCommand]
-  priv mut defaults : Bool
+struct DecompressionMatcherBuilder {
+  commands : Array[DecompressionCommand]
+  mut defaults : Bool
 }
 
 ///|
@@ -64,9 +64,9 @@ pub fn DecompressionMatcherBuilder::build(
 
 ///|
 /// Matches file paths to decompression commands.
-pub struct DecompressionMatcher {
-  priv globs : @globset.GlobSet
-  priv commands : Array[DecompressionCommand]
+struct DecompressionMatcher {
+  globs : @globset.GlobSet
+  commands : Array[DecompressionCommand]
 }
 
 ///|

@@ -8,8 +8,8 @@ priv struct PathConfig {
 
 ///|
 /// A builder for a printer that emits file paths.
-pub struct PathPrinterBuilder {
-  priv config : PathConfig
+struct PathPrinterBuilder {
+  config : PathConfig
 }
 
 ///|
@@ -78,10 +78,10 @@ pub fn PathPrinterBuilder::terminator(
 
 ///|
 /// A printer file paths, with optional color and hyperlink support.
-pub struct PathPrinter {
-  priv config : PathConfig
-  priv wtr : &@termcolor.WriteColor
-  priv interpolator : Interpolator
+struct PathPrinter {
+  config : PathConfig
+  wtr : &@termcolor.WriteColor
+  interpolator : Interpolator
 }
 
 ///|

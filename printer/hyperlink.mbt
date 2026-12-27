@@ -3,9 +3,9 @@
 ///
 /// This configuration specifies both the hyperlink format and the
 /// environment for interpolating a subset of variables.
-pub struct HyperlinkConfig {
-  priv env : HyperlinkEnvironment
-  priv format : HyperlinkFormat
+struct HyperlinkConfig {
+  env : HyperlinkEnvironment
+  format : HyperlinkFormat
 }
 
 ///|
@@ -42,10 +42,11 @@ pub fn HyperlinkConfig::format(self : HyperlinkConfig) -> HyperlinkFormat {
 ///
 /// This can be created by parsing a string using `HyperlinkFormat::parse`.
 /// The empty format is valid and corresponds to disabling hyperlinks.
-pub struct HyperlinkFormat {
-  priv parts : Array[Part]
-  priv is_line_dependent : Bool
-} derive(Eq, Debug)
+#derive(Eq, Debug)
+struct HyperlinkFormat {
+  parts : Array[Part]
+  is_line_dependent : Bool
+}
 
 ///|
 /// Creates an empty hyperlink format.
@@ -161,12 +162,13 @@ pub fn HyperlinkFormat::to_string(self : HyperlinkFormat) -> String {
 
 ///|
 /// An alias for a hyperlink format.
-pub struct HyperlinkAlias {
-  priv name : String
-  priv description : String
-  priv format : String
-  priv display_priority : Int32?
-} derive(Debug)
+#derive(Debug)
+struct HyperlinkAlias {
+  name : String
+  description : String
+  format : String
+  display_priority : Int32?
+}
 
 ///|
 /// Returns the name of the alias.
@@ -221,10 +223,10 @@ pub fn hyperlink_aliases() -> Array[HyperlinkAlias] {
 /// `HyperlinkEnvironment::canonicalize`. When no such function is set, only
 /// paths that are already absolute (start with `/`) get hyperlinks, and they
 /// are used verbatim.
-pub struct HyperlinkEnvironment {
-  priv mut host : String?
-  priv mut wsl_prefix : String?
-  priv mut canonicalize : ((String) -> String?)?
+struct HyperlinkEnvironment {
+  mut host : String?
+  mut wsl_prefix : String?
+  mut canonicalize : ((String) -> String?)?
 }
 
 ///|
@@ -282,6 +284,7 @@ pub fn HyperlinkEnvironment::get_wsl_prefix(
 
 ///|
 /// The kind of a hyperlink format error.
+#derive(Eq, Debug)
 pub(all) enum HyperlinkFormatErrorKind {
   /// This occurs when there are zero variables in the format.
   NoVariables
@@ -298,13 +301,14 @@ pub(all) enum HyperlinkFormatErrorKind {
   InvalidCloseVariable
   /// This occurs when an unclosed variable is found.
   UnclosedVariable
-} derive(Eq, Debug)
+}
 
 ///|
 /// An error that can occur when parsing a hyperlink format.
+#derive(Eq, Debug)
 pub(all) suberror HyperlinkFormatError {
   HyperlinkFormatError(HyperlinkFormatErrorKind)
-} derive(Eq, Debug)
+}
 
 ///|
 pub fn HyperlinkFormatError::kind(
@@ -465,6 +469,7 @@ fn FormatBuilder::validate_scheme(
 
 ///|
 /// A hyperlink format part.
+#derive(Eq, Debug)
 priv enum Part {
   /// Static text. Can include invariant values such as the hostname.
   Text(String)
@@ -478,7 +483,7 @@ priv enum Part {
   Line
   /// Placeholder for the column number.
   Column
-} derive(Eq, Debug)
+}
 
 ///|
 fn Part::interpolate_to(

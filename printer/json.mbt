@@ -14,8 +14,8 @@ priv struct JSONConfig {
 /// printer has fewer configuration options than the standard printer
 /// because it is a structured format, and the printer always attempts to
 /// find the most information possible.
-pub struct JSONBuilder {
-  priv config : JSONConfig
+struct JSONBuilder {
+  config : JSONConfig
 }
 
 ///|
@@ -89,11 +89,11 @@ pub fn JSONBuilder::clock(
 ///
 /// The message types are `begin`, `end`, `match` and `context`, in the
 /// exact format emitted by ripgrep's `--json` flag.
-pub struct JSON {
-  priv config : JSONConfig
-  priv wtr : CounterWriter
-  priv matches : Array[@matcher.Match]
-  priv msg : @termcolor.ByteVec
+struct JSON {
+  config : JSONConfig
+  wtr : CounterWriter
+  matches : Array[@matcher.Match]
+  msg : @termcolor.ByteVec
 }
 
 ///|
@@ -164,16 +164,16 @@ pub fn JSON::get_mut(self : JSON) -> &@termcolor.WriteColor {
 ///|
 /// An implementation of `Sink` associated with a matcher and an optional
 /// file path for the JSON printer.
-pub struct JSONSink {
-  priv matcher : &@matcher.Matcher
-  priv replacer : Replacer
-  priv json : JSON
-  priv path : String?
-  priv mut start_time : Int64
-  priv mut match_count : Int64
-  priv mut binary_byte_offset : Int64?
-  priv mut begin_printed : Bool
-  priv stats : Stats
+struct JSONSink {
+  matcher : &@matcher.Matcher
+  replacer : Replacer
+  json : JSON
+  path : String?
+  mut start_time : Int64
+  mut match_count : Int64
+  mut binary_byte_offset : Int64?
+  mut begin_printed : Bool
+  stats : Stats
 }
 
 ///|

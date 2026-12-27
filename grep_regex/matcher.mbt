@@ -1,7 +1,7 @@
 ///|
 /// A builder for a regex matcher.
-pub struct RegexMatcherBuilder {
-  priv mut config : Config
+struct RegexMatcherBuilder {
+  mut config : Config
 }
 
 ///|
@@ -212,11 +212,11 @@ pub fn RegexMatcherBuilder::whole_line(
 
 ///|
 /// A matcher implementation using the regex engine in this module.
-pub struct RegexMatcher {
-  priv config : Config
-  priv regex : @regex.Regex
-  priv fast_line_regex : @regex.Regex?
-  priv non_matching_bytes : @matcher.ByteSet
+struct RegexMatcher {
+  config : Config
+  regex : @regex.Regex
+  fast_line_regex : @regex.Regex?
+  non_matching_bytes : @matcher.ByteSet
 }
 
 ///|

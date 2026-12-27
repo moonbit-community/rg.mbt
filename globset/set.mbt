@@ -1,9 +1,9 @@
 ///|
 /// GlobSet represents a group of globs that can be matched together in a
 /// single pass.
-pub struct GlobSet {
-  priv len : Int32
-  priv strats : Array[GlobSetMatchStrategy]
+struct GlobSet {
+  len : Int32
+  strats : Array[GlobSetMatchStrategy]
 }
 
 ///|
@@ -177,7 +177,7 @@ pub fn GlobSet::new(globs : ArrayView[Glob]) -> GlobSet raise GlobError {
       Prefix(prefix) => prefixes.add(i, prefix)
       Suffix(suffix~, component~) => {
         if component {
-          lits.add(i, suffix.clamped_view(start=1).to_owned())
+          lits.add(i, suffix[1:].to_owned())
         }
         suffixes.add(i, suffix)
       }
@@ -229,9 +229,10 @@ pub fn GlobSet::new(globs : ArrayView[Glob]) -> GlobSet raise GlobError {
 ///|
 /// GlobSetBuilder builds a group of patterns that can be used to
 /// simultaneously match a file path.
-pub struct GlobSetBuilder {
-  priv pats : Array[Glob]
-} derive(Debug)
+#derive(Debug)
+struct GlobSetBuilder {
+  pats : Array[Glob]
+}
 
 ///|
 /// Create a new `GlobSetBuilder`. A `GlobSetBuilder` can be used to add new

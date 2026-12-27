@@ -1,5 +1,6 @@
 ///|
 /// The binary detection mode for a searcher.
+#derive(Debug, Eq)
 pub(all) enum BinaryDetection {
   /// No binary detection.
   BinaryNone
@@ -7,7 +8,7 @@ pub(all) enum BinaryDetection {
   BinaryQuit(Byte)
   /// Replace the given byte with the line terminator.
   BinaryConvert(Byte)
-} derive(Debug, Eq)
+}
 
 ///|
 pub fn BinaryDetection::quit_byte(self : BinaryDetection) -> Byte? {
@@ -96,8 +97,8 @@ fn SearcherConfig::line_buffer(self : SearcherConfig) -> LineBuffer {
 
 ///|
 /// A builder for configuring a searcher.
-pub struct SearcherBuilder {
-  priv mut config : SearcherConfig
+struct SearcherBuilder {
+  mut config : SearcherConfig
 }
 
 ///|
@@ -239,11 +240,11 @@ pub fn SearcherBuilder::max_matches(
 ///|
 /// A searcher executes searches over a haystack and reports results to a
 /// sink.
-pub struct Searcher {
-  priv mut config : SearcherConfig
-  priv line_buffer : LineBuffer
-  priv mut multi_line_buffer : FixedArray[Byte]
-  priv mut multi_line_len : Int32
+struct Searcher {
+  mut config : SearcherConfig
+  line_buffer : LineBuffer
+  mut multi_line_buffer : FixedArray[Byte]
+  mut multi_line_len : Int32
 }
 
 ///|

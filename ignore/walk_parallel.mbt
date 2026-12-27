@@ -8,6 +8,7 @@
 /// WalkState is used in the parallel recursive directory iterator to
 /// indicate whether walking should continue as normal, skip descending into
 /// a particular directory or quit the walk entirely.
+#derive(Eq, Debug)
 pub(all) enum WalkState {
   /// Continue walking as normal.
   Continue
@@ -16,7 +17,7 @@ pub(all) enum WalkState {
   Skip
   /// Quit the entire iterator as soon as possible.
   Quit
-} derive(Eq, Debug)
+}
 
 ///|
 fn WalkState::is_continue(self : WalkState) -> Bool {
@@ -71,17 +72,17 @@ impl ParallelVisitorBuilder for FnBuilder with fn build(self) {
 ///
 /// Unlike `Walk`, entries are pushed to a callback. In this port, the
 /// traversal is executed on a single thread.
-pub struct WalkParallel {
-  priv paths : Array[String]
-  priv ig_root : Ignore
-  priv max_filesize : UInt64?
-  priv max_depth : Int32?
-  priv min_depth : Int32?
-  priv follow_links : Bool
-  priv same_file_system : Bool
-  priv threads : Int32
-  priv skip : Handle?
-  priv filter : ((DirEntry) -> Bool)?
+struct WalkParallel {
+  paths : Array[String]
+  ig_root : Ignore
+  max_filesize : UInt64?
+  max_depth : Int32?
+  min_depth : Int32?
+  follow_links : Bool
+  same_file_system : Bool
+  threads : Int32
+  skip : Handle?
+  filter : ((DirEntry) -> Bool)?
 }
 
 ///|
