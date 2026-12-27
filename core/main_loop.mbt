@@ -53,7 +53,7 @@ fn HiArgs::walk_builder(self : HiArgs) -> @ignore.WalkBuilder {
 fn HiArgs::haystacks(self : HiArgs) -> Iter[Haystack] {
   let builder = self.haystack_builder()
   let walk = self.walk_builder().build()
-  let unsorted = Iter::new(fn() {
+  let unsorted = Iter(fn() {
     while walk.next() is Some(result) {
       if builder.build_from_result(result) is Some(h) {
         return Some(h)

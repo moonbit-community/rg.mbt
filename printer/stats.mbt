@@ -2,15 +2,16 @@
 /// Summary statistics produced at the end of a search.
 ///
 /// Durations are represented as `Int64` nanoseconds.
-pub struct Stats {
-  priv mut elapsed : Int64
-  priv mut searches : Int64
-  priv mut searches_with_match : Int64
-  priv mut bytes_searched : Int64
-  priv mut bytes_printed : Int64
-  priv mut matched_lines : Int64
-  priv mut matches : Int64
-} derive(Eq, Debug)
+#derive(Eq, Debug)
+struct Stats {
+  mut elapsed : Int64
+  mut searches : Int64
+  mut searches_with_match : Int64
+  mut bytes_searched : Int64
+  mut bytes_printed : Int64
+  mut matched_lines : Int64
+  mut matches : Int64
+}
 
 ///|
 /// Return a new value for tracking aggregate statistics across searches.

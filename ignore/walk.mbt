@@ -5,9 +5,9 @@
 ///
 /// The error typically refers to a problem parsing ignore files in a
 /// particular directory.
-pub struct DirEntry {
-  priv dent : DirEntryInner
-  priv mut err : IgnoreError?
+struct DirEntry {
+  dent : DirEntryInner
+  mut err : IgnoreError?
 }
 
 ///|
@@ -207,20 +207,20 @@ priv enum CwdState {
 ///   skipped.
 /// * Seventh, if the path has made it this far then it is yielded in the
 ///   iterator.
-pub struct WalkBuilder {
-  priv paths : Array[String]
-  priv ig_builder : IgnoreBuilder
-  priv mut max_depth : Int32?
-  priv mut min_depth : Int32?
-  priv mut max_filesize : UInt64?
-  priv mut follow_links : Bool
-  priv mut same_file_system : Bool
-  priv mut sorter : Sorter?
-  priv mut threads : Int32
-  priv mut skip : Handle?
-  priv mut filter : ((DirEntry) -> Bool)?
+struct WalkBuilder {
+  paths : Array[String]
+  ig_builder : IgnoreBuilder
+  mut max_depth : Int32?
+  mut min_depth : Int32?
+  mut max_filesize : UInt64?
+  mut follow_links : Bool
+  mut same_file_system : Bool
+  mut sorter : Sorter?
+  mut threads : Int32
+  mut skip : Handle?
+  mut filter : ((DirEntry) -> Bool)?
   /// The directory that gitignores should be interpreted relative to.
-  priv mut global_gitignores_relative_to : CwdState
+  mut global_gitignores_relative_to : CwdState
 }
 
 ///|
@@ -765,16 +765,16 @@ fn WalkBuilder::build_ignore(self : WalkBuilder) -> Ignore {
 /// default, ignore files like `.gitignore` are respected. The precise
 /// matching rules and precedence is explained in the documentation for
 /// `WalkBuilder`.
-pub struct Walk {
-  priv its : Array[(String, WalkEventIter?)]
-  priv mut its_pos : Int32
-  priv mut it : WalkEventIter?
-  priv ig_root : Ignore
-  priv mut ig : Ignore
-  priv max_depth : Int32?
-  priv max_filesize : UInt64?
-  priv skip : Handle?
-  priv filter : ((DirEntry) -> Bool)?
+struct Walk {
+  its : Array[(String, WalkEventIter?)]
+  mut its_pos : Int32
+  mut it : WalkEventIter?
+  ig_root : Ignore
+  mut ig : Ignore
+  max_depth : Int32?
+  max_filesize : UInt64?
+  skip : Handle?
+  filter : ((DirEntry) -> Bool)?
 }
 
 ///|
@@ -912,7 +912,7 @@ pub fn Walk::next(self : Walk) -> Result[DirEntry, IgnoreError]? {
 ///|
 /// Returns an iterator over the remaining results of this walk.
 pub fn Walk::iter(self : Walk) -> Iter[Result[DirEntry, IgnoreError]] {
-  Iter::new(() => self.next())
+  Iter::Iter(() => self.next())
 }
 
 ///|

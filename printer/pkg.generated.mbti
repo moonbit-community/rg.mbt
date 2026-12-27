@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbit-community/rg/printer"
 
 import {
@@ -22,32 +22,34 @@ pub fn hyperlink_aliases() -> Array[HyperlinkAlias]
 pub fn write_duration_json(JsonWriter, Int64, sorted_keys? : Bool) -> Unit
 
 // Errors
+#derive(Eq, @debug.Debug)
 pub(all) suberror ColorError {
   UnrecognizedOutType(String)
   UnrecognizedSpecType(String)
   UnrecognizedColor(String, String)
   UnrecognizedStyle(String)
   InvalidFormat(String)
-} derive(Eq, @debug.Debug)
+}
 pub fn ColorError::to_string(Self) -> String
 pub impl Show for ColorError
 
+#derive(Eq, @debug.Debug)
 pub(all) suberror HyperlinkFormatError {
   HyperlinkFormatError(HyperlinkFormatErrorKind)
-} derive(Eq, @debug.Debug)
+}
 pub fn HyperlinkFormatError::kind(Self) -> HyperlinkFormatErrorKind
 pub fn HyperlinkFormatError::to_string(Self) -> String
 pub impl Show for HyperlinkFormatError
 
+#derive(@debug.Debug)
 pub(all) suberror PrinterError {
   PrinterError(String)
-} derive(@debug.Debug)
+}
 pub impl Show for PrinterError
 
 // Types and methods
-pub struct ColorSpecs {
-  // private fields
-} derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug)
+type ColorSpecs
 pub fn ColorSpecs::column(Self) -> @termcolor.ColorSpec
 pub fn ColorSpecs::default() -> Self
 pub fn ColorSpecs::default_with_color() -> Self
@@ -57,25 +59,20 @@ pub fn ColorSpecs::matched(Self) -> @termcolor.ColorSpec
 pub fn ColorSpecs::new(ArrayView[UserColorSpec]) -> Self
 pub fn ColorSpecs::path(Self) -> @termcolor.ColorSpec
 
-pub struct HyperlinkAlias {
-  // private fields
-} derive(@debug.Debug)
+#derive(@debug.Debug)
+type HyperlinkAlias
 pub fn HyperlinkAlias::description(Self) -> String
 pub fn HyperlinkAlias::display_priority(Self) -> Int32?
 pub fn HyperlinkAlias::format(Self) -> String
 pub fn HyperlinkAlias::name(Self) -> String
 
-pub struct HyperlinkConfig {
-  // private fields
-}
+type HyperlinkConfig
 pub fn HyperlinkConfig::default() -> Self
 pub fn HyperlinkConfig::environment(Self) -> HyperlinkEnvironment
 pub fn HyperlinkConfig::format(Self) -> HyperlinkFormat
 pub fn HyperlinkConfig::new(HyperlinkEnvironment, HyperlinkFormat) -> Self
 
-pub struct HyperlinkEnvironment {
-  // private fields
-}
+type HyperlinkEnvironment
 pub fn HyperlinkEnvironment::canonicalize(Self, ((String) -> String?)?) -> Self
 pub fn HyperlinkEnvironment::get_host(Self) -> String?
 pub fn HyperlinkEnvironment::get_wsl_prefix(Self) -> String?
@@ -83,9 +80,8 @@ pub fn HyperlinkEnvironment::host(Self, String?) -> Self
 pub fn HyperlinkEnvironment::new() -> Self
 pub fn HyperlinkEnvironment::wsl_prefix(Self, String?) -> Self
 
-pub struct HyperlinkFormat {
-  // private fields
-} derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug)
+type HyperlinkFormat
 pub fn HyperlinkFormat::empty() -> Self
 pub fn HyperlinkFormat::into_config(Self, HyperlinkEnvironment) -> HyperlinkConfig
 pub fn HyperlinkFormat::is_empty(Self) -> Bool
@@ -94,6 +90,7 @@ pub fn HyperlinkFormat::parse(String) -> Self raise HyperlinkFormatError
 pub fn HyperlinkFormat::to_string(Self) -> String
 pub impl Show for HyperlinkFormat
 
+#derive(Eq, @debug.Debug)
 pub(all) enum HyperlinkFormatErrorKind {
   NoVariables
   NoPathVariable
@@ -102,20 +99,16 @@ pub(all) enum HyperlinkFormatErrorKind {
   InvalidScheme
   InvalidCloseVariable
   UnclosedVariable
-} derive(Eq, @debug.Debug)
-
-pub struct JSON {
-  // private fields
 }
+
+type JSON
 pub fn JSON::get_mut(Self) -> &@termcolor.WriteColor
 pub fn JSON::has_written(Self) -> Bool
 pub fn JSON::new(&@termcolor.Write) -> Self
 pub fn JSON::sink(Self, &@matcher.Matcher) -> JSONSink
 pub fn JSON::sink_with_path(Self, &@matcher.Matcher, String) -> JSONSink
 
-pub struct JSONBuilder {
-  // private fields
-}
+type JSONBuilder
 pub fn JSONBuilder::always_begin_end(Self, Bool) -> Self
 pub fn JSONBuilder::build(Self, &@termcolor.Write) -> JSON
 pub fn JSONBuilder::clock(Self, () -> Int64) -> Self
@@ -123,18 +116,14 @@ pub fn JSONBuilder::new() -> Self
 pub fn JSONBuilder::pretty(Self, Bool) -> Self
 pub fn JSONBuilder::replacement(Self, Bytes?) -> Self
 
-pub struct JSONSink {
-  // private fields
-}
+type JSONSink
 pub fn JSONSink::binary_byte_offset(Self) -> Int64?
 pub fn JSONSink::has_match(Self) -> Bool
 pub fn JSONSink::match_count(Self) -> Int64
 pub fn JSONSink::stats(Self) -> Stats
 pub impl @searcher.Sink for JSONSink
 
-pub struct JsonWriter {
-  // private fields
-}
+type JsonWriter
 pub fn JsonWriter::begin_array(Self) -> Unit
 pub fn JsonWriter::begin_object(Self) -> Unit
 pub fn JsonWriter::element(Self) -> Unit
@@ -148,15 +137,11 @@ pub fn JsonWriter::uint64(Self, UInt64) -> Unit
 pub fn JsonWriter::write_escaped_string(Self, String) -> Unit
 pub fn JsonWriter::write_escaped_utf8(Self, FixedArray[Byte], Int32, Int32) -> Unit
 
-pub struct PathPrinter {
-  // private fields
-}
+type PathPrinter
 pub fn PathPrinter::get_mut(Self) -> &@termcolor.WriteColor
 pub fn PathPrinter::write(Self, String) -> Unit raise
 
-pub struct PathPrinterBuilder {
-  // private fields
-}
+type PathPrinterBuilder
 pub fn PathPrinterBuilder::build(Self, &@termcolor.WriteColor) -> PathPrinter
 pub fn PathPrinterBuilder::color_specs(Self, ColorSpecs) -> Self
 pub fn PathPrinterBuilder::hyperlink(Self, HyperlinkConfig) -> Self
@@ -164,9 +149,7 @@ pub fn PathPrinterBuilder::new() -> Self
 pub fn PathPrinterBuilder::separator(Self, Byte?) -> Self
 pub fn PathPrinterBuilder::terminator(Self, Byte) -> Self
 
-pub struct Standard {
-  // private fields
-}
+type Standard
 pub fn Standard::get_mut(Self) -> &@termcolor.WriteColor
 pub fn Standard::has_written(Self) -> Bool
 pub fn Standard::new(&@termcolor.WriteColor) -> Self
@@ -174,9 +157,7 @@ pub fn Standard::new_no_color(&@termcolor.Write) -> Self
 pub fn Standard::sink(Self, &@matcher.Matcher) -> StandardSink
 pub fn Standard::sink_with_path(Self, &@matcher.Matcher, String) -> StandardSink
 
-pub struct StandardBuilder {
-  // private fields
-}
+type StandardBuilder
 pub fn StandardBuilder::build(Self, &@termcolor.WriteColor) -> Standard
 pub fn StandardBuilder::build_no_color(Self, &@termcolor.Write) -> Standard
 pub fn StandardBuilder::byte_offset(Self, Bool) -> Self
@@ -202,18 +183,15 @@ pub fn StandardBuilder::separator_search(Self, Bytes?) -> Self
 pub fn StandardBuilder::stats(Self, Bool) -> Self
 pub fn StandardBuilder::trim_ascii(Self, Bool) -> Self
 
-pub struct StandardSink {
-  // private fields
-}
+type StandardSink
 pub fn StandardSink::binary_byte_offset(Self) -> Int64?
 pub fn StandardSink::has_match(Self) -> Bool
 pub fn StandardSink::match_count(Self) -> Int64
 pub fn StandardSink::stats(Self) -> Stats?
 pub impl @searcher.Sink for StandardSink
 
-pub struct Stats {
-  // private fields
-} derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug)
+type Stats
 pub fn Stats::add_bytes_printed(Self, Int64) -> Unit
 pub fn Stats::add_bytes_searched(Self, Int64) -> Unit
 pub fn Stats::add_elapsed(Self, Int64) -> Unit
@@ -234,9 +212,7 @@ pub fn Stats::searches_with_match(Self) -> Int64
 pub fn Stats::write_json(Self, JsonWriter, sorted_keys? : Bool) -> Unit
 pub impl Add for Stats
 
-pub struct Summary {
-  // private fields
-}
+type Summary
 pub fn Summary::get_mut(Self) -> &@termcolor.WriteColor
 pub fn Summary::has_written(Self) -> Bool
 pub fn Summary::new(&@termcolor.WriteColor) -> Self
@@ -244,9 +220,7 @@ pub fn Summary::new_no_color(&@termcolor.Write) -> Self
 pub fn Summary::sink(Self, &@matcher.Matcher) -> SummarySink
 pub fn Summary::sink_with_path(Self, &@matcher.Matcher, String) -> SummarySink
 
-pub struct SummaryBuilder {
-  // private fields
-}
+type SummaryBuilder
 pub fn SummaryBuilder::build(Self, &@termcolor.WriteColor) -> Summary
 pub fn SummaryBuilder::build_no_color(Self, &@termcolor.Write) -> Summary
 pub fn SummaryBuilder::clock(Self, () -> Int64) -> Self
@@ -261,6 +235,7 @@ pub fn SummaryBuilder::separator_field(Self, Bytes) -> Self
 pub fn SummaryBuilder::separator_path(Self, Byte?) -> Self
 pub fn SummaryBuilder::stats(Self, Bool) -> Self
 
+#derive(Eq, @debug.Debug)
 pub(all) enum SummaryKind {
   Count
   CountMatches
@@ -268,20 +243,17 @@ pub(all) enum SummaryKind {
   PathWithoutMatch
   QuietWithMatch
   QuietWithoutMatch
-} derive(Eq, @debug.Debug)
-
-pub struct SummarySink {
-  // private fields
 }
+
+type SummarySink
 pub fn SummarySink::binary_byte_offset(Self) -> Int64?
 pub fn SummarySink::has_match(Self) -> Bool
 pub fn SummarySink::match_count(Self) -> Int64
 pub fn SummarySink::stats(Self) -> Stats?
 pub impl @searcher.Sink for SummarySink
 
-pub struct UserColorSpec {
-  // private fields
-} derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug)
+type UserColorSpec
 pub fn UserColorSpec::parse(String) -> Self raise ColorError
 pub fn UserColorSpec::to_color_spec(Self) -> @termcolor.ColorSpec
 

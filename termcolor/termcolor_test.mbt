@@ -15,9 +15,9 @@ fn parse_err(s : String) -> (@termcolor.ParseColorErrorKind, String) {
 }
 
 ///|
-fn ansi_bytes(f : (@termcolor.Ansi) -> Unit raise) -> Bytes {
+fn ansi_bytes(f : (&@termcolor.WriteColor) -> Unit raise) -> Bytes {
   let v = @termcolor.ByteVec::new()
-  let w = @termcolor.Ansi::new(v)
+  let w : &@termcolor.WriteColor = @termcolor.Ansi::new(v)
   f(w) catch {
     e => abort(e.to_string())
   }
@@ -199,7 +199,7 @@ test "clear" {
 test "ansi_hyperlink" {
   let got = ansi_bytes(w => {
     w.set_hyperlink(@termcolor.HyperlinkSpec::open(b"https://example.com"))
-    w.write_bytes(b"label")
+    @termcolor.Write::write_bytes(w, b"label")
     w.set_hyperlink(@termcolor.HyperlinkSpec::close())
   })
   assert_eq(got, b"\x1b]8;;https://example.com\x1b\\label\x1b]8;;\x1b\\")
@@ -208,22 +208,24 @@ test "ansi_hyperlink" {
 ///|
 test "buffer and no color" {
   let buf = @termcolor.Buffer::ansi()
-  buf.set_color(@termcolor.ColorSpec::new().set_fg(Some(Green)))
-  buf.write_bytes(b"x")
-  buf.reset()
-  assert_eq(buf.to_bytes(), b"\x1b[0m\x1b[32mx\x1b[0m")
-  assert_true(buf.supports_color())
-  let buf = @termcolor.Buffer::no_color()
-  buf.set_color(@termcolor.ColorSpec::new().set_fg(Some(Green)))
-  buf.write_bytes(b"x")
-  buf.reset()
-  assert_eq(buf.to_bytes(), b"x")
-  assert_false(buf.supports_color())
-  let v = @termcolor.ByteVec::new(capacity=1)
-  let w = @termcolor.NoColor::new(v)
+  let w : &@termcolor.WriteColor = buf
   w.set_color(@termcolor.ColorSpec::new().set_fg(Some(Green)))
-  w.write_bytes(b"hello ")
-  w.write_slice([b'a', b'b', b'c', b'd'], 1, 3)
+  @termcolor.Write::write_bytes(w, b"x")
+  w.reset()
+  assert_eq(buf.to_bytes(), b"\x1b[0m\x1b[32mx\x1b[0m")
+  assert_true(w.supports_color())
+  let buf = @termcolor.Buffer::no_color()
+  let w : &@termcolor.WriteColor = buf
+  w.set_color(@termcolor.ColorSpec::new().set_fg(Some(Green)))
+  @termcolor.Write::write_bytes(w, b"x")
+  w.reset()
+  assert_eq(buf.to_bytes(), b"x")
+  assert_false(w.supports_color())
+  let v = @termcolor.ByteVec::new(capacity=1)
+  let w : &@termcolor.WriteColor = @termcolor.NoColor::new(v)
+  w.set_color(@termcolor.ColorSpec::new().set_fg(Some(Green)))
+  @termcolor.Write::write_bytes(w, b"hello ")
+  @termcolor.Write::write_slice(w, [b'a', b'b', b'c', b'd'], 1, 3)
   w.reset()
   assert_eq(v.to_bytes(), b"hello bc")
   assert_false(w.supports_hyperlinks())

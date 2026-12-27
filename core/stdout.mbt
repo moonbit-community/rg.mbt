@@ -2,11 +2,11 @@
 /// A buffered writer to a file descriptor (stdout), implementing termcolor's
 /// `Write`. Like grep-cli's `StandardStream`, it is either line buffered
 /// (flushes after every newline) or block buffered.
-pub struct StdoutWriter {
-  priv fd : Int32
-  priv buf : FixedArray[Byte]
-  priv mut len : Int32
-  priv line_buffered : Bool
+struct StdoutWriter {
+  fd : Int32
+  buf : FixedArray[Byte]
+  mut len : Int32
+  line_buffered : Bool
 }
 
 ///|

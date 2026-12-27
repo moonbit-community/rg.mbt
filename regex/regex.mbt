@@ -1,11 +1,12 @@
 ///|
 /// An error that occurred while building a regex.
+#derive(Debug)
 pub suberror RegexError {
   /// A syntax error, rendered in the same format as Rust's regex crate.
   Syntax(@syntax.SyntaxError)
   /// The compiled regex exceeded the configured size limit.
   TooBig(Int32)
-} derive(Debug)
+}
 
 ///|
 pub fn RegexError::to_string(self : RegexError) -> String {
@@ -37,15 +38,15 @@ pub fn RegexConfig::default() -> RegexConfig {
 ///|
 /// A compiled regular expression that searches byte haystacks with
 /// leftmost-first semantics (like Rust's regex crate).
-pub struct Regex {
-  priv hir : @syntax.Hir
-  priv pikevm : @automata.PikeVM
-  priv fwd : @automata.LazyDFA
-  priv rev : @automata.LazyDFA
-  priv pre : @automata.Prefilter?
+struct Regex {
+  hir : @syntax.Hir
+  pikevm : @automata.PikeVM
+  fwd : @automata.LazyDFA
+  rev : @automata.LazyDFA
+  pre : @automata.Prefilter?
   /// When true, the prefilter itself finds exact matches.
-  priv pre_is_exact : Bool
-  priv group_names : Array[String?]
+  pre_is_exact : Bool
+  group_names : Array[String?]
 }
 
 ///|

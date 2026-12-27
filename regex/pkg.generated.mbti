@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbit-community/rg/regex"
 
 import {
@@ -9,17 +9,16 @@ import {
 // Values
 
 // Errors
+#derive(@debug.Debug)
 pub suberror RegexError {
   Syntax(@syntax.SyntaxError)
   TooBig(Int32)
-} derive(@debug.Debug)
+}
 pub fn RegexError::to_string(Self) -> String
 pub impl Show for RegexError
 
 // Types and methods
-pub struct Regex {
-  // private fields
-}
+type Regex
 pub fn Regex::captures_at(Self, FixedArray[Byte], Int32, Int32, Int32, Int32, FixedArray[Int32]) -> Bool
 pub fn Regex::captures_len(Self) -> Int32
 pub fn Regex::find(Self, Bytes) -> (Int32, Int32)?

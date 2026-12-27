@@ -1,7 +1,7 @@
 ///|
 /// Satisfies `WriteColor` but ignores all color/hyperlink settings.
-pub struct NoColor {
-  priv wtr : &Write
+struct NoColor {
+  wtr : &Write
 }
 
 ///|
@@ -64,8 +64,8 @@ pub impl WriteColor for NoColor with fn is_synchronous(_self) {
 
 ///|
 /// Satisfies `WriteColor` using standard ANSI escape sequences.
-pub struct Ansi {
-  priv wtr : &Write
+struct Ansi {
+  wtr : &Write
 }
 
 ///|
@@ -257,9 +257,9 @@ fn ansi_write_color(
 ///
 /// A buffer either uses ANSI escape sequences for colors (`Buffer::ansi`)
 /// or ignores colors entirely (`Buffer::no_color`).
-pub struct Buffer {
-  priv bytes : ByteVec
-  priv ansi : Bool
+struct Buffer {
+  bytes : ByteVec
+  ansi : Bool
 }
 
 ///|
@@ -344,6 +344,7 @@ pub impl WriteColor for Buffer with fn reset(self) {
 
 ///|
 /// Whether to use colors or not, mirroring termcolor's `ColorChoice`.
+#derive(Eq, Debug)
 pub(all) enum ColorChoice {
   /// Try very hard to emit colors.
   Always
@@ -353,13 +354,14 @@ pub(all) enum ColorChoice {
   Auto
   /// Never emit colors.
   Never
-} derive(Eq, Debug)
+}
 
 ///|
 /// An error that occurs when parsing a `ColorChoice` fails.
+#derive(Eq, Debug)
 pub(all) suberror ColorChoiceParseError {
   ColorChoiceParseError(String)
-} derive(Eq, Debug)
+}
 
 ///|
 pub fn ColorChoiceParseError::to_string(self : ColorChoiceParseError) -> String {

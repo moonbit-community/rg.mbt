@@ -15,6 +15,7 @@ priv struct SummaryConfig {
 
 ///|
 /// The type of summary output (if any) to print.
+#derive(Eq, Debug)
 pub(all) enum SummaryKind {
   /// Show only a count of the total number of matches (counting each line
   /// at most once) found.
@@ -31,7 +32,7 @@ pub(all) enum SummaryKind {
   /// Don't show any output and stop the search once a non-matching file is
   /// found.
   QuietWithoutMatch
-} derive(Eq, Debug)
+}
 
 ///|
 /// Returns true if and only if this output mode requires a file path.
@@ -85,8 +86,8 @@ fn SummaryKind::debug_name(self : SummaryKind) -> String {
 /// printer has fewer configuration options than the standard printer
 /// because it aims to produce aggregate output about a single search
 /// (typically just one line) instead of output for each match.
-pub struct SummaryBuilder {
-  priv config : SummaryConfig
+struct SummaryBuilder {
+  config : SummaryConfig
 }
 
 ///|
@@ -232,9 +233,9 @@ pub fn SummaryBuilder::clock(
 
 ///|
 /// The summary printer, which emits aggregate results from a search.
-pub struct Summary {
-  priv config : SummaryConfig
-  priv wtr : CounterWriter
+struct Summary {
+  config : SummaryConfig
+  wtr : CounterWriter
 }
 
 ///|
@@ -319,15 +320,15 @@ pub fn Summary::get_mut(self : Summary) -> &@termcolor.WriteColor {
 ///|
 /// An implementation of `Sink` associated with a matcher and an optional
 /// file path for the summary printer.
-pub struct SummarySink {
-  priv matcher : &@matcher.Matcher
-  priv summary : Summary
-  priv interpolator : Interpolator
-  priv path : PrinterPath?
-  priv mut start_time : Int64
-  priv mut match_count : Int64
-  priv mut binary_byte_offset : Int64?
-  priv stats : Stats?
+struct SummarySink {
+  matcher : &@matcher.Matcher
+  summary : Summary
+  interpolator : Interpolator
+  path : PrinterPath?
+  mut start_time : Int64
+  mut match_count : Int64
+  mut binary_byte_offset : Int64?
+  stats : Stats?
 }
 
 ///|
@@ -574,9 +575,10 @@ pub impl @searcher.Sink for SummarySink with fn finish(self, searcher, finish) {
 ///|
 /// An error reported by a printer (the analogue of an `io::Error` created
 /// from a message in the Rust implementation).
+#derive(Debug)
 pub(all) suberror PrinterError {
   PrinterError(String)
-} derive(Debug)
+}
 
 ///|
 pub impl Show for PrinterError with fn output(self, logger) {

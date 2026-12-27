@@ -100,22 +100,22 @@ let look_bits_word_end_half : UInt32 = @syntax.Look::WordEndHalfAscii.as_bit() |
 
 ///|
 /// A lazy DFA: a DFA whose states are computed on demand from an NFA.
-pub struct LazyDFA {
-  priv nfa : NFA
-  priv match_all : Bool
-  priv quit_non_ascii : Bool
-  priv lineterm : Int32
-  priv classes : FixedArray[Int32]
-  priv stride : Int32
-  priv mut trans : Array[Int32]
-  priv mut states : Array[DState]
-  priv mut map : Map[String, Int32]
-  priv starts : FixedArray[Int32]
-  priv stack : Array[Int32]
-  priv set1 : SparseSet
-  priv set2 : SparseSet
-  priv state_limit : Int32
-  priv mut clear_count : Int32
+struct LazyDFA {
+  nfa : NFA
+  match_all : Bool
+  quit_non_ascii : Bool
+  lineterm : Int32
+  classes : FixedArray[Int32]
+  stride : Int32
+  mut trans : Array[Int32]
+  mut states : Array[DState]
+  mut map : Map[String, Int32]
+  starts : FixedArray[Int32]
+  stack : Array[Int32]
+  set1 : SparseSet
+  set2 : SparseSet
+  state_limit : Int32
+  mut clear_count : Int32
 }
 
 ///|
