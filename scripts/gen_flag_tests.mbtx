@@ -1,0 +1,871 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+}
+----
+
+///|
+/// Converts the flag tests in ripgrep's defs.rs into MoonBit tests.
+///
+/// Usage:
+///   moon run --target native scripts/gen_flag_tests.mbtx -- <path-to-ripgrep/crates/core/flags/defs.rs> <out.mbt>
+
+///|
+fn is_alnum(c : Char) -> Bool {
+  (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+}
+
+///|
+fn is_ident_char(c : Char) -> Bool {
+  is_alnum(c) || c == '_'
+}
+
+///|
+fn is_ws(c : Char) -> Bool {
+  c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+///|
+fn chars_slice(chars : Array[Char], start : Int32, end : Int32) -> String {
+  let sb = StringBuilder()
+  for i = start; i < end; i = i + 1 {
+    sb.write_char(chars[i])
+  }
+  sb.to_string()
+}
+
+///|
+fn match_lit(chars : Array[Char], pos : Int32, lit : String) -> Bool {
+  let pat = lit.to_array()
+  if pos + pat.length() > chars.length() {
+    return false
+  }
+  for i = 0; i < pat.length(); i = i + 1 {
+    if chars[pos + i] != pat[i] {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn find_lit(chars : Array[Char], from : Int32, lit : String) -> Int32? {
+  let pat = lit.to_array()
+  let limit = chars.length() - pat.length()
+  let mut i = from
+  while i <= limit {
+    let mut ok = true
+    for j = 0; j < pat.length(); j = j + 1 {
+      if chars[i + j] != pat[j] {
+        ok = false
+        break
+      }
+    }
+    if ok {
+      return Some(i)
+    }
+    i += 1
+  }
+  None
+}
+
+///|
+fn parse_rust_string(
+  chars : Array[Char],
+  start : Int32,
+) -> (String, Int32) raise {
+  let mut i = start
+  if match_lit(chars, i, "r#\"") {
+    guard find_lit(chars, i + 3, "\"#") is Some(j) else {
+      fail("unterminated raw string r#\" at \{i}")
+    }
+    return (chars_slice(chars, i + 3, j), j + 2)
+  }
+  if match_lit(chars, i, "r\"") {
+    guard find_lit(chars, i + 2, "\"") is Some(j) else {
+      fail("unterminated raw string r\" at \{i}")
+    }
+    return (chars_slice(chars, i + 2, j), j + 1)
+  }
+  if match_lit(chars, i, "b\"") {
+    i += 1
+  }
+  if i >= chars.length() || chars[i] != '"' {
+    fail("expected '\"' at \{i}")
+  }
+  let sb = StringBuilder()
+  let mut j = i + 1
+  while j < chars.length() {
+    let c = chars[j]
+    if c == '"' {
+      return (sb.to_string(), j + 1)
+    }
+    if c == '\\' {
+      let n = chars[j + 1]
+      if n == '\n' {
+        j += 2
+        while j < chars.length() && is_ws(chars[j]) {
+          j += 1
+        }
+        continue
+      }
+      if n == 'n' {
+        sb.write_char('\n')
+        j += 2
+        continue
+      } else if n == 'r' {
+        sb.write_char('\r')
+        j += 2
+        continue
+      } else if n == 't' {
+        sb.write_char('\t')
+        j += 2
+        continue
+      } else if n == '\\' {
+        sb.write_char('\\')
+        j += 2
+        continue
+      } else if n == '0' {
+        sb.write_char('\u{0}')
+        j += 2
+        continue
+      } else if n == '"' {
+        sb.write_char('"')
+        j += 2
+        continue
+      } else if n == '\'' {
+        sb.write_char('\'')
+        j += 2
+        continue
+      } else if n == 'x' {
+        let hex = chars_slice(chars, j + 2, j + 4)
+        sb.write_char(Int32::unsafe_to_char(@string.parse_int(hex, radix=16)))
+        j += 4
+        continue
+      } else if n == 'u' {
+        guard find_lit(chars, j + 3, "}") is Some(k) else {
+          fail("unterminated \\u escape at \{j}")
+        }
+        let hex = chars_slice(chars, j + 3, k)
+        sb.write_char(Int32::unsafe_to_char(@string.parse_int(hex, radix=16)))
+        j = k + 1
+        continue
+      } else {
+        fail("bad escape \\\{n}")
+      }
+    }
+    sb.write_char(c)
+    j += 1
+  }
+  fail("unterminated string literal at \{start}")
+}
+
+///|
+fn to_hex_lower(n : Int32) -> String {
+  if n == 0 {
+    return "0"
+  }
+  let digits = "0123456789abcdef"
+  let buf : Array[Char] = []
+  let mut v = n
+  while v > 0 {
+    buf.push(Int32::unsafe_to_char(digits[v & 0xF].to_int()))
+    v = v >> 4
+  }
+  let sb = StringBuilder()
+  for i = buf.length() - 1; i >= 0; i = i - 1 {
+    sb.write_char(buf[i])
+  }
+  sb.to_string()
+}
+
+///|
+fn mbt_str(s : String) -> String {
+  let sb = StringBuilder()
+  sb.write_char('"')
+  for ch in s {
+    let o = ch.to_int()
+    if ch == '\\' {
+      sb.write_string("\\\\")
+    } else if ch == '"' {
+      sb.write_string("\\\"")
+    } else if ch == '\n' {
+      sb.write_string("\\n")
+    } else if ch == '\r' {
+      sb.write_string("\\r")
+    } else if ch == '\t' {
+      sb.write_string("\\t")
+    } else if o < 0x20 || o == 0x7F {
+      sb.write_string("\\u{\{to_hex_lower(o)}}")
+    } else {
+      sb.write_char(ch)
+    }
+  }
+  sb.write_char('"')
+  sb.to_string()
+}
+
+///|
+/// Replaces every Rust string literal in src with a MoonBit literal.
+fn convert_strings(src : String) -> String raise {
+  let chars = src.to_array()
+  let sb = StringBuilder()
+  let mut i : Int32 = 0
+  while i < chars.length() {
+    let c = chars[i]
+    let is_str_start = c == '"' ||
+      match_lit(chars, i, "r\"") ||
+      match_lit(chars, i, "r#\"") ||
+      (match_lit(chars, i, "b\"") && (i == 0 || !is_alnum(chars[i - 1])))
+    if is_str_start {
+      if (c == 'r' || c == 'b') && i > 0 && is_ident_char(chars[i - 1]) {
+        sb.write_char(c)
+        i += 1
+        continue
+      }
+      let (v, j) = parse_rust_string(chars, i)
+      sb.write_string(mbt_str(v))
+      i = j
+      continue
+    }
+    if c == '\'' &&
+      i + 2 < chars.length() &&
+      (chars[i + 2] == '\'' || chars[i + 1] == '\\') {
+      guard find_lit(chars, i + 2, "'") is Some(j) else {
+        sb.write_char(c)
+        i += 1
+        continue
+      }
+      sb.write_string(chars_slice(chars, i, j + 1))
+      i = j + 1
+      continue
+    }
+    sb.write_char(c)
+    i += 1
+  }
+  sb.to_string()
+}
+
+///|
+/// Extracts (name, body) of each #[test] fn in src.
+fn extract_tests(src : String) -> Array[(String, String)] raise {
+  let chars = src.to_array()
+  let tests : Array[(String, String)] = []
+  let mut pos : Int32 = 0
+  while pos < chars.length() {
+    guard find_lit(chars, pos, "#[test]") is Some(found) else { break }
+    let mut i = found + 7
+    while i < chars.length() {
+      while i < chars.length() && is_ws(chars[i]) {
+        i += 1
+      }
+      if match_lit(chars, i, "#[") {
+        while i < chars.length() && chars[i] != ']' {
+          i += 1
+        }
+        if i < chars.length() {
+          i += 1
+        }
+      } else {
+        break
+      }
+    }
+    if !match_lit(chars, i, "fn ") {
+      pos = found + 7
+      continue
+    }
+    i += 3
+    let name_start = i
+    while i < chars.length() && is_ident_char(chars[i]) {
+      i += 1
+    }
+    let name = chars_slice(chars, name_start, i)
+    if !match_lit(chars, i, "() {") {
+      pos = found + 7
+      continue
+    }
+    let body_start = i + 4
+    let mut depth : Int32 = 1
+    let mut k = body_start
+    while depth > 0 && k < chars.length() {
+      let c = chars[k]
+      if c == '"' || match_lit(chars, k, "r\"") {
+        if c == 'r' && k > 0 && is_alnum(chars[k - 1]) {
+          k += 1
+          continue
+        }
+        let (_, next) = parse_rust_string(chars, k)
+        k = next
+        continue
+      }
+      if c == '{' {
+        depth += 1
+      } else if c == '}' {
+        depth -= 1
+      }
+      k += 1
+    }
+    tests.push((name, chars_slice(chars, body_start, k - 1)))
+    pos = k
+  }
+  tests
+}
+
+///|
+fn remove_cfg_unix_blocks(s : String) -> String {
+  let mut cur = s
+  while true {
+    let chars = cur.to_array()
+    guard find_lit(chars, 0, "#[cfg(unix)]") is Some(i) else { break }
+    guard find_lit(chars, i, "{") is Some(j) else { break }
+    let mut depth : Int32 = 1
+    let mut k = j + 1
+    while depth > 0 && k < chars.length() {
+      if chars[k] == '{' {
+        depth += 1
+      } else if chars[k] == '}' {
+        depth -= 1
+      }
+      k += 1
+    }
+    cur = chars_slice(chars, 0, i) + chars_slice(chars, k, chars.length())
+  }
+  cur
+}
+
+///|
+fn remove_cfg_not_64(s : String) -> String {
+  let mut cur = s
+  while true {
+    let chars = cur.to_array()
+    guard find_lit(chars, 0, "#[cfg(not(target_pointer_width = \"64\"))]")
+      is Some(i) else {
+      break
+    }
+    let mut j = i + 40
+    while j < chars.length() && is_ws(chars[j]) {
+      j += 1
+    }
+    if j >= chars.length() || chars[j] != '{' {
+      break
+    }
+    guard find_lit(chars, j, "\n    }") is Some(end) else { break }
+    cur = chars_slice(chars, 0, i) + chars_slice(chars, end + 6, chars.length())
+  }
+  cur
+}
+
+///|
+fn strip_use_lines(s : String) -> String {
+  let sb = StringBuilder()
+  let mut first = true
+  for line in s.split("\n") {
+    let trimmed = line.trim()
+    if trimmed.has_prefix("use ") && trimmed.has_suffix(";") {
+      continue
+    }
+    if !first {
+      sb.write_char('\n')
+    }
+    first = false
+    sb.write_stringview(line)
+  }
+  sb.to_string()
+}
+
+///|
+fn skip_mbt_string(chars : Array[Char], pos : Int32) -> Int32? {
+  if pos >= chars.length() || chars[pos] != '"' {
+    return None
+  }
+  let mut i = pos + 1
+  while i < chars.length() {
+    if chars[i] == '\\' && i + 1 < chars.length() {
+      i += 2
+      continue
+    }
+    if chars[i] == '"' {
+      return Some(i + 1)
+    }
+    i += 1
+  }
+  None
+}
+
+///|
+fn replace_call_unwrap(s : String) -> String {
+  // Replace `)\s*\.unwrap\(\);` with `)`
+  let chars = s.to_array()
+  let sb = StringBuilder()
+  let mut i = 0
+  while i < chars.length() {
+    if chars[i] == ')' {
+      let mut j = i + 1
+      while j < chars.length() && is_ws(chars[j]) {
+        j += 1
+      }
+      if match_lit(chars, j, ".unwrap();") {
+        sb.write_char(')')
+        i = j + 10
+        continue
+      }
+    }
+    sb.write_char(chars[i])
+    i += 1
+  }
+  sb.to_string()
+}
+
+///|
+fn replace_mkctx(s : String) -> String {
+  // let mkctx = |lines| { let mut mode = ContextMode::default(); mode.<m>(lines); mode };
+  let chars = s.to_array()
+  let sb = StringBuilder()
+  let mut i = 0
+  let prefix = "let mkctx = |lines| {"
+  while i < chars.length() {
+    if match_lit(chars, i, prefix) {
+      let mut j = i + prefix.to_array().length()
+      while j < chars.length() && is_ws(chars[j]) {
+        j += 1
+      }
+      let p2 = "let mut mode = ContextMode::default();"
+      if match_lit(chars, j, p2) {
+        j += p2.to_array().length()
+        while j < chars.length() && is_ws(chars[j]) {
+          j += 1
+        }
+        if match_lit(chars, j, "mode.") {
+          j += 5
+          let m_start = j
+          while j < chars.length() && is_ident_char(chars[j]) {
+            j += 1
+          }
+          let meth = chars_slice(chars, m_start, j)
+          if match_lit(chars, j, "(lines);") {
+            j += 8
+            while j < chars.length() && is_ws(chars[j]) {
+              j += 1
+            }
+            if match_lit(chars, j, "mode") {
+              j += 4
+              while j < chars.length() && is_ws(chars[j]) {
+                j += 1
+              }
+              if match_lit(chars, j, "};") {
+                sb.write_string(
+                  "let mkctx = (lines : Int) => ContextMode::default().\{meth}(lines)",
+                )
+                i = j + 2
+                continue
+              }
+            }
+          }
+        }
+      }
+    }
+    sb.write_char(chars[i])
+    i += 1
+  }
+  sb.to_string()
+}
+
+///|
+fn replace_mode_set(s : String) -> String {
+  // mode.(set_\w+)\((\d+)\); -> mode = mode.\1(\2);
+  let chars = s.to_array()
+  let sb = StringBuilder()
+  let mut i = 0
+  while i < chars.length() {
+    if match_lit(chars, i, "mode.set_") {
+      let mut j = i + 9
+      while j < chars.length() && is_ident_char(chars[j]) {
+        j += 1
+      }
+      let meth = chars_slice(chars, i + 5, j)
+      if j < chars.length() && chars[j] == '(' {
+        let d_start = j + 1
+        let mut d_end = d_start
+        while d_end < chars.length() &&
+              chars[d_end] >= '0' &&
+              chars[d_end] <= '9' {
+          d_end += 1
+        }
+        if d_end > d_start && match_lit(chars, d_end, ");") {
+          let num = chars_slice(chars, d_start, d_end)
+          sb.write_string("mode = mode.\{meth}(\{num});")
+          i = d_end + 2
+          continue
+        }
+      }
+    }
+    sb.write_char(chars[i])
+    i += 1
+  }
+  sb.to_string()
+}
+
+///|
+fn replace_let_mut_non_mode(s : String) -> String {
+  let chars = s.to_array()
+  let sb = StringBuilder()
+  let mut i = 0
+  while i < chars.length() {
+    if match_lit(chars, i, "let mut ") && !match_lit(chars, i + 8, "mode") {
+      sb.write_string("let ")
+      i += 8
+    } else {
+      sb.write_char(chars[i])
+      i += 1
+    }
+  }
+  sb.to_string()
+}
+
+///|
+fn replace_vec_new(s : String) -> String {
+  let chars = s.to_array()
+  let sb = StringBuilder()
+  let mut i = 0
+  while i < chars.length() {
+    if match_lit(chars, i, "Vec::<") {
+      let mut j = i + 6
+      while j < chars.length() && (is_ident_char(chars[j]) || chars[j] == ':') {
+        j += 1
+      }
+      if j > i + 6 && match_lit(chars, j, ">::new()") {
+        sb.write_string("[]")
+        i = j + 8
+        continue
+      }
+    }
+    sb.write_char(chars[i])
+    i += 1
+  }
+  sb.to_string()
+}
+
+///|
+fn replace_wrapped_str(
+  s : String,
+  prefix : String,
+  wrap_fn : (String) -> String,
+) -> String {
+  let chars = s.to_array()
+  let plen = prefix.to_array().length()
+  let sb = StringBuilder()
+  let mut i = 0
+  while i < chars.length() {
+    if match_lit(chars, i, prefix) {
+      match skip_mbt_string(chars, i + plen) {
+        Some(str_end) if str_end < chars.length() && chars[str_end] == ')' => {
+          let lit = chars_slice(chars, i + plen, str_end)
+          sb.write_string(wrap_fn(lit))
+          i = str_end + 1
+          continue
+        }
+        _ => ()
+      }
+    }
+    sb.write_char(chars[i])
+    i += 1
+  }
+  sb.to_string()
+}
+
+///|
+fn replace_str_to_string(s : String) -> String {
+  let chars = s.to_array()
+  let sb = StringBuilder()
+  let mut i = 0
+  while i < chars.length() {
+    if chars[i] == '"' {
+      match skip_mbt_string(chars, i) {
+        Some(str_end) if match_lit(chars, str_end, ".to_string()") => {
+          sb.write_string(chars_slice(chars, i, str_end))
+          i = str_end + 12
+          continue
+        }
+        Some(str_end) => {
+          sb.write_string(chars_slice(chars, i, str_end))
+          i = str_end
+          continue
+        }
+        None => ()
+      }
+    }
+    sb.write_char(chars[i])
+    i += 1
+  }
+  sb.to_string()
+}
+
+///|
+fn replace_type_change(s : String) -> String {
+  // TypeChange::(\w+) \{\s*\w+:\s*(.*?)\s*\} -> TypeChange::\1(\2)
+  let chars = s.to_array()
+  let sb = StringBuilder()
+  let mut i = 0
+  while i < chars.length() {
+    if match_lit(chars, i, "TypeChange::") {
+      let mut j = i + 12
+      let v_start = j
+      while j < chars.length() && is_ident_char(chars[j]) {
+        j += 1
+      }
+      let variant = chars_slice(chars, v_start, j)
+      if variant != "" && match_lit(chars, j, " {") {
+        let mut k = j + 2
+        while k < chars.length() && is_ws(chars[k]) {
+          k += 1
+        }
+        let f_start = k
+        while k < chars.length() && is_ident_char(chars[k]) {
+          k += 1
+        }
+        if k > f_start && k < chars.length() && chars[k] == ':' {
+          k += 1
+          while k < chars.length() && is_ws(chars[k]) {
+            k += 1
+          }
+          let val_start = k
+          guard find_lit(chars, val_start, "}") is Some(close) else {
+            sb.write_char(chars[i])
+            i += 1
+            continue
+          }
+          let val = chars_slice(chars, val_start, close).trim().to_owned()
+          sb.write_string("TypeChange::\{variant}(\{val})")
+          i = close + 1
+          continue
+        }
+      }
+    }
+    sb.write_char(chars[i])
+    i += 1
+  }
+  sb.to_string()
+}
+
+///|
+fn replace_assert_bang(s : String) -> String {
+  // 1) assert!(([^,;]*?)); -> assert_true(\1)
+  // 2) assert!((\w+)\.is_err\(\), ("...")); -> assert_true(\1 is Err(_), msg=\2)
+  let chars = s.to_array()
+  let sb = StringBuilder()
+  let mut i = 0
+  while i < chars.length() {
+    if match_lit(chars, i, "assert!(") {
+      let start = i + 8
+      // Try pattern 2 first: (\w+)\.is_err\(\), ("...")\);
+      let mut j = start
+      while j < chars.length() && is_ident_char(chars[j]) {
+        j += 1
+      }
+      if j > start && match_lit(chars, j, ".is_err(), ") {
+        let ident = chars_slice(chars, start, j)
+        match skip_mbt_string(chars, j + 11) {
+          Some(str_end) if match_lit(chars, str_end, ");") => {
+            let msg = chars_slice(chars, j + 11, str_end)
+            sb.write_string("assert_true(\{ident} is Err(_), msg=\{msg})")
+            i = str_end + 2
+            continue
+          }
+          _ => ()
+        }
+      }
+      // Try pattern 1: ([^,;]*?));
+      let mut k = start
+      let mut matched = false
+      while k < chars.length() && chars[k] != ',' && chars[k] != ';' {
+        if match_lit(chars, k, ");") {
+          let inner = chars_slice(chars, start, k)
+          sb.write_string("assert_true(\{inner})")
+          i = k + 2
+          matched = true
+          break
+        }
+        k += 1
+      }
+      if matched {
+        continue
+      }
+    }
+    sb.write_char(chars[i])
+    i += 1
+  }
+  sb.to_string()
+}
+
+///|
+fn replace_mode_enum(
+  s : String,
+  outer : String,
+  inner_prefix : String,
+) -> String {
+  let needle = "Mode::\{outer}(\{inner_prefix}::"
+  let chars = s.to_array()
+  let nlen = needle.to_array().length()
+  let sb = StringBuilder()
+  let mut i = 0
+  while i < chars.length() {
+    if match_lit(chars, i, needle) {
+      let mut j = i + nlen
+      let v_start = j
+      while j < chars.length() && is_ident_char(chars[j]) {
+        j += 1
+      }
+      if j > v_start && j < chars.length() && chars[j] == ')' {
+        let variant = chars_slice(chars, v_start, j)
+        sb.write_string("Mode::\{outer}(\{variant})")
+        i = j + 1
+        continue
+      }
+    }
+    sb.write_char(chars[i])
+    i += 1
+  }
+  sb.to_string()
+}
+
+///|
+fn swap_assert_eq(s : String) -> String {
+  // Put the actual value first so literals get their type from it.
+  // Matches assert_eq(((?:[^;])*?));
+  let chars = s.to_array()
+  let sb = StringBuilder()
+  let mut i = 0
+  while i < chars.length() {
+    if match_lit(chars, i, "assert_eq(") {
+      let start = i + 10
+      let mut k = start
+      let mut found_end : Int32? = None
+      while k < chars.length() && chars[k] != ';' {
+        if match_lit(chars, k, ");") {
+          found_end = Some(k)
+          break
+        }
+        k += 1
+      }
+      match found_end {
+        Some(end) => {
+          let inner = chars_slice(chars, start, end)
+          let ic = inner.to_array()
+          let mut depth : Int32 = 0
+          let mut swapped = false
+          for p = 0; p < ic.length(); p = p + 1 {
+            let c = ic[p]
+            if c == '(' || c == '[' || c == '{' {
+              depth += 1
+            } else if c == ')' || c == ']' || c == '}' {
+              depth -= 1
+            } else if c == ',' && depth == 0 {
+              let a = chars_slice(ic, 0, p).trim().to_owned()
+              let mut b2 = chars_slice(ic, p + 1, ic.length()).trim().to_owned()
+              if b2.has_suffix(",") {
+                b2 = b2[:b2.length() - 1].to_owned()
+              }
+              if b2.has_prefix("args.") || b2.has_prefix("mkctx") {
+                sb.write_string("assert_eq(\{b2}, \{a})")
+                swapped = true
+              }
+              break
+            }
+          }
+          if swapped {
+            i = end + 2
+            continue
+          }
+        }
+        None => ()
+      }
+    }
+    sb.write_char(chars[i])
+    i += 1
+  }
+  sb.to_string()
+}
+
+///|
+fn main {
+  let args = @env.args()
+  if args.length() > 1 && (args[1] == "-h" || args[1] == "--help") {
+    println(
+      "Usage: moon run --target native scripts/gen_flag_tests.mbtx -- <path-to-ripgrep/crates/core/flags/defs.rs> <out.mbt>",
+    )
+    return
+  }
+  if args.length() < 3 {
+    @stdio.stderr.text.write(
+      "Usage: moon run --target native scripts/gen_flag_tests.mbtx -- <path-to-ripgrep/crates/core/flags/defs.rs> <out.mbt>\n",
+    )
+    @env.exit(1)
+  }
+  let src = @fs.read_text(args[1])
+  let out : Array[String] = []
+  let skipped : Array[String] = []
+  for pair in extract_tests(src) {
+    let (name, body) = pair
+    if !name.has_prefix("test_") {
+      continue
+    }
+    let mut b = convert_strings(body)
+    b = b.replace_all(old="None::<&str>", new="[]")
+    b = b.replace_all(old="parse_low_raw(", new="low(")
+    b = replace_call_unwrap(b)
+    // cfg(unix) blocks test non-UTF-8 OS strings: drop them.
+    b = remove_cfg_unix_blocks(b)
+    b = b.replace_all(old="#[cfg(target_pointer_width = \"64\")]", new="")
+    b = remove_cfg_not_64(b)
+    b = strip_use_lines(b)
+    b = replace_mkctx(b)
+    b = replace_mode_set(b)
+    b = replace_let_mut_non_mode(b)
+    b = replace_vec_new(b)
+    b = replace_wrapped_str(b, "std::ffi::OsString::from(", x => x)
+    b = replace_wrapped_str(b, "OsString::from(", x => x)
+    b = b.replace_all(old="SortMode {", new="SortMode::{")
+    b = replace_type_change(b)
+    b = b.replace_all(old="BinaryDetection::none()", new="BinaryNone")
+    b = b.replace_all(old="assert_eq!(", new="assert_eq(")
+    b = replace_assert_bang(b)
+    b = b.replace_all(old="vec![", new="[")
+    b = replace_str_to_string(b)
+    b = replace_wrapped_str(b, "PathBuf::from(", x => x)
+    b = replace_wrapped_str(b, "BString::from(", x => "bs(\{x})")
+    b = b.replace_all(old=".into_bytes()", new="")
+    b = replace_mode_enum(b, "Search", "SearchMode")
+    b = replace_mode_enum(b, "Generate", "GenerateMode")
+    b = swap_assert_eq(b)
+    b = b.replace_all(old=";\n", new="\n")
+    if b.contains("OsStr") ||
+      b.contains("cfg(unix)") ||
+      b.contains("from_bytes") {
+      skipped.push(name)
+    }
+    out.push("///|\ntest \"flags/\{name}\" {\{b}}\n")
+  }
+  let joined = StringBuilder()
+  for i = 0; i < out.length(); i = i + 1 {
+    if i > 0 {
+      joined.write_char('\n')
+    }
+    joined.write_string(out[i])
+  }
+  @fs.write_text(args[2], joined.to_string(), create_mode=CreateOrTruncate)
+  let skipped_sb = StringBuilder()
+  skipped_sb.write_char('[')
+  for i = 0; i < skipped.length(); i = i + 1 {
+    if i > 0 {
+      skipped_sb.write_string(", ")
+    }
+    skipped_sb.write_string(mbt_str(skipped[i]))
+  }
+  skipped_sb.write_char(']')
+  println(
+    "converted \{out.length()} tests; mentions OsStr: \{skipped_sb.to_string()}",
+  )
+}

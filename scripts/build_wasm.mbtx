@@ -1,0 +1,109 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+}
+----
+
+///|
+/// Builds `rg` for the linear-memory wasm backend and optimizes it with
+/// binaryen's wasm-opt (bundled with the MoonBit toolchain as moon-wasm-opt).
+///
+/// MoonBit's wasm output calls small runtime helpers for reference counting
+/// and bounds checks; inlining them (-aimfs=20) makes searches up to ~40%
+/// faster under wasmtime and moonrun, at the cost of a ~20% larger module.
+///
+/// Usage: moon run --target native scripts/build_wasm.mbtx
+/// Prints the path of the optimized module.
+
+///|
+async fn find_repo_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(dir) => dir
+    None => "."
+  }
+  while true {
+    if @fs.exists(cur + "/moon.mod") && @fs.exists(cur + "/cmd/rg") {
+      return cur
+    }
+    let parent = @path.Path(cur).dirname().to_string()
+    if parent == cur || parent == "" {
+      break
+    }
+    cur = parent
+  }
+  match @env.current_dir() {
+    Some(dir) => dir
+    None => "."
+  }
+}
+
+///|
+async fn find_in_path(name : String) -> String? {
+  guard @env.get_env_var("PATH") is Some(path_env) else { return None }
+  let delim = @path.delimiter.to_string()
+  for dir_view in path_env.split(delim) {
+    let dir = dir_view.to_owned()
+    if dir == "" {
+      continue
+    }
+    let candidate = @path.Path(dir).join(@path.Path(name)).to_string()
+    if @fs.exists(candidate) && @fs.can_execute(candidate) {
+      return Some(candidate)
+    }
+  }
+  None
+}
+
+///|
+fn main {
+  let args = @env.args()
+  if args.length() > 1 && (args[1] == "-h" || args[1] == "--help") {
+    println("Usage: moon run --target native scripts/build_wasm.mbtx")
+    println(
+      "Builds cmd/rg for wasm, optimizes it with moon-wasm-opt/wasm-opt, and prints the output path.",
+    )
+    return
+  }
+  let root = find_repo_root()
+  @process.run(
+    "moon",
+    ["build", "--release", "--target", "wasm", "cmd/rg"],
+    cwd=root,
+    stdout=Discard,
+    stderr=Inherit,
+    accepted_exit_code=code => code == 0,
+  )
+  |> ignore
+  let dir = "_build/wasm/release/build/cmd/rg"
+  let opt = match find_in_path("moon-wasm-opt") {
+    Some(p) => p
+    None =>
+      match find_in_path("wasm-opt") {
+        Some(p) => p
+        None => {
+          @stdio.stderr.text.write(
+            "neither moon-wasm-opt nor wasm-opt was found\n",
+          )
+          @env.exit(1)
+        }
+      }
+  }
+  let input_wasm = dir + "/rg.wasm"
+  let output_wasm = dir + "/rg.opt.wasm"
+  @process.run(
+    opt,
+    [
+      "--all-features", "--disable-gc", "-O3", "-aimfs=20", input_wasm, "-o", output_wasm,
+    ],
+    cwd=root,
+    stdout=Inherit,
+    stderr=Inherit,
+    accepted_exit_code=code => code == 0,
+  )
+  |> ignore
+  println(output_wasm)
+}

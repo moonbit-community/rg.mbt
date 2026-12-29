@@ -33,7 +33,7 @@ moon run --target wasm cmd/rg -- PATTERN some/dir
 
 # wasm, via wasmtime (preopen the directories you want to search); the
 # script builds and optimizes the module (see "Performance")
-scripts/build_wasm.sh
+moon run --target native scripts/build_wasm.mbtx
 wasmtime run --dir . _build/wasm/release/build/cmd/rg/rg.opt.wasm PATTERN .
 ```
 
@@ -72,8 +72,8 @@ can be run against this port. It needs a ripgrep checkout in `.repos/ripgrep`
 (CI uses revision `3fce3b5bb0`) and a Rust toolchain that can build it:
 
 ```sh
-scripts/run_rg_integration_tests.sh native
-scripts/run_rg_integration_tests.sh wasm     # needs wasmtime
+moon run --target native scripts/run_rg_integration_tests.mbtx -- native
+moon run --target native scripts/run_rg_integration_tests.mbtx -- wasm     # needs wasmtime
 ```
 
 | platform | tests | native | wasm (wasmtime) |
@@ -110,7 +110,7 @@ ripgrep's `-j1 --no-mmap` is the same speed on a single file):
 | `-v` (every other line through the sink) | 1.3x | 2.5x | 2.7x |
 | `-C2` (context lines) | 1.6x | 3.8x | 3.6x |
 
-The wasm numbers are for the module optimized by `scripts/build_wasm.sh`.
+The wasm numbers are for the module optimized by `scripts/build_wasm.mbtx`.
 MoonBit's wasm output calls small runtime functions for reference counting
 and bounds checks; inlining them with binaryen's `wasm-opt -O3 -aimfs=20`
 (bundled with the toolchain as `moon-wasm-opt`) makes wasm searches up to

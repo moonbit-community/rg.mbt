@@ -7,7 +7,7 @@ pub(all) suberror UnicodeError {
 }
 
 ///|
-/// Decodes a compact range table produced by `scripts/gen_unicode.py`.
+/// Decodes a compact range table produced by `scripts/gen_unicode.mbtx`.
 fn decode_ranges(s : String) -> Array[(Int32, Int32)] {
   let out = []
   let mut prev = 0

@@ -1,0 +1,635 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+  "moonbitlang/core/string",
+}
+----
+
+///|
+/// Generate MoonBit Unicode tables from regex-syntax's ucd-generate output.
+///
+/// Usage:
+///   moon run --target native scripts/gen_unicode.mbtx -- <path-to-regex-syntax/src/unicode_tables> <out-dir>
+///
+/// Range tables are encoded as compact strings: each number is written as a
+/// variable-length base-32 sequence where characters in '0'..'O' (0x30..0x4F)
+/// are continuation digits and 'P'..'o' (0x50..0x6F) terminate a number. A range
+/// list is encoded as alternating (start - previous_end, end - start) deltas.
+
+///|
+fn enc_num(n : Int32) -> String {
+  if n < 0 {
+    abort("enc_num: negative value \{n}")
+  }
+  let digits : Array[Int32] = []
+  let mut v = n
+  while true {
+    digits.push(v & 31)
+    v = v >> 5
+    if v == 0 {
+      break
+    }
+  }
+  let sb = StringBuilder()
+  for i = digits.length() - 1; i > 0; i = i - 1 {
+    sb.write_char(Int32::unsafe_to_char(0x30 + digits[i]))
+  }
+  sb.write_char(Int32::unsafe_to_char(0x50 + digits[0]))
+  sb.to_string()
+}
+
+///|
+fn enc_ranges(ranges : Array[(Int32, Int32)]) -> String {
+  let sb = StringBuilder()
+  let mut prev : Int32 = 0
+  for pair in ranges {
+    let (s, e) = pair
+    sb.write_string(enc_num(s - prev))
+    sb.write_string(enc_num(e - s))
+    prev = e
+  }
+  sb.to_string()
+}
+
+///|
+fn mbt_str(s : String) -> String {
+  let sb = StringBuilder()
+  sb.write_char('"')
+  for ch in s {
+    if ch == '\\' {
+      sb.write_string("\\\\")
+    } else if ch == '"' {
+      sb.write_string("\\\"")
+    } else {
+      sb.write_char(ch)
+    }
+  }
+  sb.write_char('"')
+  sb.to_string()
+}
+
+///|
+fn chars_slice(chars : Array[Char], start : Int32, end : Int32) -> String {
+  let sb = StringBuilder()
+  for i = start; i < end; i = i + 1 {
+    sb.write_char(chars[i])
+  }
+  sb.to_string()
+}
+
+///|
+fn match_lit(chars : Array[Char], pos : Int32, lit : String) -> Bool {
+  let pat = lit.to_array()
+  if pos + pat.length() > chars.length() {
+    return false
+  }
+  for i = 0; i < pat.length(); i = i + 1 {
+    if chars[pos + i] != pat[i] {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn find_lit(chars : Array[Char], from : Int32, lit : String) -> Int32? {
+  let pat = lit.to_array()
+  let limit = chars.length() - pat.length()
+  let mut i = from
+  while i <= limit {
+    let mut ok = true
+    for j = 0; j < pat.length(); j = j + 1 {
+      if chars[i + j] != pat[j] {
+        ok = false
+        break
+      }
+    }
+    if ok {
+      return Some(i)
+    }
+    i += 1
+  }
+  None
+}
+
+///|
+fn skip_ws(chars : Array[Char], pos : Int32) -> Int32 {
+  let mut i = pos
+  while i < chars.length() {
+    let c = chars[i]
+    if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+      i += 1
+    } else {
+      break
+    }
+  }
+  i
+}
+
+///|
+fn is_upper_ident_char(c : Char) -> Bool {
+  (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+///|
+fn parse_rust_char(chars : Array[Char], pos : Int32) -> (Int32, Int32) raise {
+  if pos >= chars.length() || chars[pos] != '\'' {
+    fail("expected char literal at \{pos}")
+  }
+  let mut i = pos + 1
+  if i >= chars.length() {
+    fail("unterminated char literal")
+  }
+  let cp : Int32 = if chars[i] == '\\' {
+    i += 1
+    if i >= chars.length() {
+      fail("unterminated char escape")
+    }
+    let esc = chars[i]
+    i += 1
+    if esc == 'u' {
+      if i >= chars.length() || chars[i] != '{' {
+        fail("expected '{' in \\u escape")
+      }
+      i += 1
+      let hex_start = i
+      while i < chars.length() && chars[i] != '}' {
+        i += 1
+      }
+      let hex = chars_slice(chars, hex_start, i)
+      if i >= chars.length() || chars[i] != '}' {
+        fail("unterminated \\u escape")
+      }
+      i += 1
+      @string.parse_int(hex, radix=16)
+    } else if esc == 'x' {
+      let hex = chars_slice(chars, i, i + 2)
+      i += 2
+      @string.parse_int(hex, radix=16)
+    } else if esc == 'n' {
+      10
+    } else if esc == 'r' {
+      13
+    } else if esc == 't' {
+      9
+    } else if esc == '0' {
+      0
+    } else if esc == '\'' {
+      39
+    } else if esc == '\\' {
+      92
+    } else if esc == '"' {
+      34
+    } else {
+      fail("unknown char escape: \\\{esc}")
+    }
+  } else {
+    let v = chars[i].to_int()
+    i += 1
+    v
+  }
+  if i >= chars.length() || chars[i] != '\'' {
+    fail("expected closing quote for char literal at \{i}")
+  }
+  (cp, i + 1)
+}
+
+///|
+fn parse_simple_str(chars : Array[Char], pos : Int32) -> (String, Int32) raise {
+  if pos >= chars.length() || chars[pos] != '"' {
+    fail("expected '\"' at \{pos}")
+  }
+  let sb = StringBuilder()
+  let mut i = pos + 1
+  while i < chars.length() && chars[i] != '"' {
+    sb.write_char(chars[i])
+    i += 1
+  }
+  if i >= chars.length() {
+    fail("unterminated string literal")
+  }
+  (sb.to_string(), i + 1)
+}
+
+///|
+fn find_slice_end(chars : Array[Char], start : Int32) -> Int32 raise {
+  // Find matching `];` skipping char/string literals and comments.
+  let mut i = start
+  while i < chars.length() {
+    if chars[i] == '/' && i + 1 < chars.length() && chars[i + 1] == '/' {
+      while i < chars.length() && chars[i] != '\n' {
+        i += 1
+      }
+      continue
+    }
+    if chars[i] == '"' {
+      let (_, next) = parse_simple_str(chars, i)
+      i = next
+      continue
+    }
+    if chars[i] == '\'' {
+      let (_, next) = parse_rust_char(chars, i)
+      i = next
+      continue
+    }
+    if chars[i] == ']' && i + 1 < chars.length() && chars[i + 1] == ';' {
+      return i
+    }
+    i += 1
+  }
+  fail("unterminated &[...]; slice")
+}
+
+///|
+fn parse_char_range_pairs(
+  chars : Array[Char],
+  start : Int32,
+  end : Int32,
+) -> Array[(Int32, Int32)] raise {
+  let pairs : Array[(Int32, Int32)] = []
+  let mut i = start
+  while i < end {
+    if chars[i] == '/' && i + 1 < end && chars[i + 1] == '/' {
+      while i < end && chars[i] != '\n' {
+        i += 1
+      }
+      continue
+    }
+    if chars[i] == '(' {
+      let mut j = skip_ws(chars, i + 1)
+      if j < end && chars[j] == '\'' {
+        let (a, after_a) = parse_rust_char(chars, j)
+        j = skip_ws(chars, after_a)
+        if j < end && chars[j] == ',' {
+          j = skip_ws(chars, j + 1)
+          if j < end && chars[j] == '\'' {
+            let (b, after_b) = parse_rust_char(chars, j)
+            pairs.push((a, b))
+            i = after_b
+            continue
+          }
+        }
+      }
+    }
+    i += 1
+  }
+  pairs
+}
+
+///|
+fn parse_range_tables(
+  text : String,
+) -> Array[(String, Array[(Int32, Int32)])] raise {
+  let chars = text.to_array()
+  let mut names : Array[(String, String)]? = None
+  match find_lit(chars, 0, "pub const BY_NAME") {
+    Some(pos) =>
+      match find_lit(chars, pos, "&[") {
+        Some(arr_start) => {
+          let arr_end = find_slice_end(chars, arr_start + 2)
+          let list : Array[(String, String)] = []
+          let mut i = arr_start + 2
+          while i < arr_end {
+            if chars[i] == '(' {
+              let mut j = skip_ws(chars, i + 1)
+              if j < arr_end && chars[j] == '"' {
+                let (name, after_name) = parse_simple_str(chars, j)
+                j = skip_ws(chars, after_name)
+                if j < arr_end && chars[j] == ',' {
+                  j = skip_ws(chars, j + 1)
+                  let id_start = j
+                  while j < arr_end && is_upper_ident_char(chars[j]) {
+                    j += 1
+                  }
+                  if j > id_start {
+                    list.push((name, chars_slice(chars, id_start, j)))
+                    i = j
+                    continue
+                  }
+                }
+              }
+            }
+            i += 1
+          }
+          names = Some(list)
+        }
+        None => ()
+      }
+    None => ()
+  }
+  let tables : Map[String, Array[(Int32, Int32)]] = Map([])
+  let table_order : Array[String] = []
+  let mut pos : Int32 = 0
+  while pos < chars.length() {
+    match find_lit(chars, pos, "pub const ") {
+      None => break
+      Some(found) => {
+        let mut i = found + 10
+        let id_start = i
+        while i < chars.length() && is_upper_ident_char(chars[i]) {
+          i += 1
+        }
+        let ident = chars_slice(chars, id_start, i)
+        if ident != "" && match_lit(chars, i, ": &'static [(char, char)] =") {
+          let mut j = i + 27
+          j = skip_ws(chars, j)
+          if match_lit(chars, j, "&[") {
+            let arr_end = find_slice_end(chars, j + 2)
+            let pairs = parse_char_range_pairs(chars, j + 2, arr_end)
+            if tables.get(ident) is None {
+              table_order.push(ident)
+            }
+            tables[ident] = pairs
+            pos = arr_end + 2
+            continue
+          }
+        }
+        pos = found + 10
+      }
+    }
+  }
+  let result : Array[(String, Array[(Int32, Int32)])] = []
+  match names {
+    Some(list) =>
+      for pair in list {
+        let (n, c) = pair
+        guard tables.get(c) is Some(ranges) else {
+          fail("missing table constant: " + c)
+        }
+        result.push((n, ranges))
+      }
+    None =>
+      for c in table_order {
+        guard tables.get(c) is Some(ranges) else { abort("unreachable") }
+        result.push((c, ranges))
+      }
+  }
+  result
+}
+
+///|
+fn parse_str_pairs(
+  chars : Array[Char],
+  start : Int32,
+  end : Int32,
+) -> Array[(String, String)] raise {
+  let pairs : Array[(String, String)] = []
+  let mut i = start
+  while i < end {
+    if chars[i] == '/' && i + 1 < end && chars[i + 1] == '/' {
+      while i < end && chars[i] != '\n' {
+        i += 1
+      }
+      continue
+    }
+    if chars[i] == '(' {
+      let mut j = skip_ws(chars, i + 1)
+      if j < end && chars[j] == '"' {
+        let (a, after_a) = parse_simple_str(chars, j)
+        j = skip_ws(chars, after_a)
+        if j < end && chars[j] == ',' {
+          j = skip_ws(chars, j + 1)
+          if j < end && chars[j] == '"' {
+            let (b, after_b) = parse_simple_str(chars, j)
+            pairs.push((a, b))
+            i = after_b
+            continue
+          }
+        }
+      }
+    }
+    i += 1
+  }
+  pairs
+}
+
+///|
+async fn write_tables(
+  out_dir : String,
+  fname : String,
+  fn_name : String,
+  doc : String,
+  entries : Array[(String, Array[(Int32, Int32)])],
+) -> Unit {
+  let sb = StringBuilder()
+  sb.write_string("// Generated by scripts/gen_unicode.mbtx. DO NOT EDIT.\n\n")
+  sb.write_string(
+    "///|\n/// \{doc}\nlet \{fn_name} : Array[(String, String)] = [\n",
+  )
+  for entry in entries {
+    let (name, ranges) = entry
+    sb.write_string("  (\{mbt_str(name)}, \{mbt_str(enc_ranges(ranges))}),\n")
+  }
+  sb.write_string("]\n")
+  @fs.write_text(
+    @path.Path(out_dir).join(@path.Path(fname)).to_string(),
+    sb.to_string(),
+    create_mode=CreateOrTruncate,
+  )
+}
+
+///|
+fn main {
+  let args = @env.args()
+  if args.length() > 1 && (args[1] == "-h" || args[1] == "--help") {
+    println(
+      "Usage: moon run --target native scripts/gen_unicode.mbtx -- <path-to-regex-syntax/src/unicode_tables> <out-dir>",
+    )
+    return
+  }
+  if args.length() < 3 {
+    @stdio.stderr.text.write(
+      "Usage: moon run --target native scripts/gen_unicode.mbtx -- <path-to-regex-syntax/src/unicode_tables> <out-dir>\n",
+    )
+    @env.exit(1)
+  }
+  let src_dir = args[1]
+  let out_dir = args[2]
+  let specs : Array[(String, String, String, String)] = [
+    (
+      "general_category.rs", "general_category_data.mbt", "gencat_data", "General category tables.",
+    ),
+    ("script.rs", "script_data.mbt", "script_data", "Script tables."),
+    (
+      "script_extension.rs", "script_extension_data.mbt", "scx_data", "Script extension tables.",
+    ),
+    (
+      "property_bool.rs", "property_bool_data.mbt", "bool_data", "Boolean property tables.",
+    ),
+    ("age.rs", "age_data.mbt", "age_data", "Age tables."),
+    (
+      "grapheme_cluster_break.rs", "gcb_data.mbt", "gcb_data", "Grapheme cluster break tables.",
+    ),
+    ("word_break.rs", "word_break_data.mbt", "wb_data", "Word break tables."),
+    (
+      "sentence_break.rs", "sentence_break_data.mbt", "sb_data", "Sentence break tables.",
+    ),
+    (
+      "perl_word.rs", "perl_word_data.mbt", "perl_word_data", "Perl word (\\\\w) table.",
+    ),
+  ]
+  for spec in specs {
+    let (src, dst, name, doc) = spec
+    let text = @fs.read_text(
+      @path.Path(src_dir).join(@path.Path(src)).to_string(),
+    )
+    write_tables(out_dir, dst, name, doc, parse_range_tables(text))
+  }
+  // Property names.
+  let pn_text = @fs.read_text(
+    @path.Path(src_dir).join(@path.Path("property_names.rs")).to_string(),
+  )
+  let pn_chars = pn_text.to_array()
+  let pn_pairs = parse_str_pairs(pn_chars, 0, pn_chars.length())
+  let pn_sb = StringBuilder()
+  pn_sb.write_string(
+    "// Generated by scripts/gen_unicode.mbtx. DO NOT EDIT.\n\n",
+  )
+  pn_sb.write_string("///|\n/// Normalized property name aliases, sorted.\n")
+  pn_sb.write_string("let property_names_data : Array[(String, String)] = [\n")
+  for pair in pn_pairs {
+    let (a, b) = pair
+    pn_sb.write_string("  (\{mbt_str(a)}, \{mbt_str(b)}),\n")
+  }
+  pn_sb.write_string("]\n")
+  @fs.write_text(
+    @path.Path(out_dir).join(@path.Path("property_names_data.mbt")).to_string(),
+    pn_sb.to_string(),
+    create_mode=CreateOrTruncate,
+  )
+  // Property values.
+  let pv_text = @fs.read_text(
+    @path.Path(src_dir).join(@path.Path("property_values.rs")).to_string(),
+  )
+  let pv_chars = pv_text.to_array()
+  guard find_lit(pv_chars, 0, "= &[") is Some(pv_start) else {
+    fail("could not find '= &[' in property_values.rs")
+  }
+  let pv_sb = StringBuilder()
+  pv_sb.write_string(
+    "// Generated by scripts/gen_unicode.mbtx. DO NOT EDIT.\n\n",
+  )
+  pv_sb.write_string(
+    "///|\n/// Normalized property value aliases per property, sorted.\n",
+  )
+  pv_sb.write_string(
+    "let property_values_data : Array[(String, Array[(String, String)])] = [\n",
+  )
+  let mut i = pv_start + 4
+  while i < pv_chars.length() {
+    if pv_chars[i] == '/' && i + 1 < pv_chars.length() && pv_chars[i + 1] == '/' {
+      while i < pv_chars.length() && pv_chars[i] != '\n' {
+        i += 1
+      }
+      continue
+    }
+    if pv_chars[i] == '(' {
+      let mut j = skip_ws(pv_chars, i + 1)
+      if j < pv_chars.length() && pv_chars[j] == '"' {
+        let (prop, after_prop) = parse_simple_str(pv_chars, j)
+        j = skip_ws(pv_chars, after_prop)
+        if j < pv_chars.length() && pv_chars[j] == ',' {
+          j = skip_ws(pv_chars, j + 1)
+          if match_lit(pv_chars, j, "&[") {
+            let val_start = j + 2
+            let mut k = val_start
+            while k < pv_chars.length() {
+              if pv_chars[k] == '"' {
+                let (_, next) = parse_simple_str(pv_chars, k)
+                k = next
+                continue
+              }
+              if pv_chars[k] == ']' {
+                break
+              }
+              k += 1
+            }
+            let pairs = parse_str_pairs(pv_chars, val_start, k)
+            pv_sb.write_string("  (\{mbt_str(prop)}, [\n")
+            for pair in pairs {
+              let (a, b) = pair
+              pv_sb.write_string("    (\{mbt_str(a)}, \{mbt_str(b)}),\n")
+            }
+            pv_sb.write_string("  ]),\n")
+            i = k + 1
+            continue
+          }
+        }
+      }
+    }
+    i += 1
+  }
+  pv_sb.write_string("]\n")
+  @fs.write_text(
+    @path.Path(out_dir).join(@path.Path("property_values_data.mbt")).to_string(),
+    pv_sb.to_string(),
+    create_mode=CreateOrTruncate,
+  )
+  // Simple case folding: encoded as a string of entries
+  // (delta from previous key, count, mapped chars as absolute values).
+  let cf_text = @fs.read_text(
+    @path.Path(src_dir).join(@path.Path("case_folding_simple.rs")).to_string(),
+  )
+  let cf_chars = cf_text.to_array()
+  let cf_enc = StringBuilder()
+  let mut prev : Int32 = 0
+  let mut ci : Int32 = 0
+  while ci < cf_chars.length() {
+    if cf_chars[ci] == '/' &&
+      ci + 1 < cf_chars.length() &&
+      cf_chars[ci + 1] == '/' {
+      while ci < cf_chars.length() && cf_chars[ci] != '\n' {
+        ci += 1
+      }
+      continue
+    }
+    if cf_chars[ci] == '(' {
+      let mut j = skip_ws(cf_chars, ci + 1)
+      if j < cf_chars.length() && cf_chars[j] == '\'' {
+        let (kc, after_k) = parse_rust_char(cf_chars, j)
+        j = skip_ws(cf_chars, after_k)
+        if j < cf_chars.length() && cf_chars[j] == ',' {
+          j = skip_ws(cf_chars, j + 1)
+          if match_lit(cf_chars, j, "&[") {
+            j += 2
+            let vs : Array[Int32] = []
+            while j < cf_chars.length() && cf_chars[j] != ']' {
+              if cf_chars[j] == '\'' {
+                let (v, next) = parse_rust_char(cf_chars, j)
+                vs.push(v)
+                j = next
+              } else {
+                j += 1
+              }
+            }
+            cf_enc.write_string(enc_num(kc - prev))
+            cf_enc.write_string(enc_num(vs.length()))
+            for v in vs {
+              cf_enc.write_string(enc_num(v))
+            }
+            prev = kc
+            ci = j + 1
+            continue
+          }
+        }
+      }
+    }
+    ci += 1
+  }
+  let cf_sb = StringBuilder()
+  cf_sb.write_string(
+    "// Generated by scripts/gen_unicode.mbtx. DO NOT EDIT.\n\n",
+  )
+  cf_sb.write_string("///|\n/// Simple case folding table (all pairs).\n")
+  cf_sb.write_string(
+    "let case_folding_data : String = \{mbt_str(cf_enc.to_string())}\n",
+  )
+  @fs.write_text(
+    @path.Path(out_dir).join(@path.Path("case_folding_data.mbt")).to_string(),
+    cf_sb.to_string(),
+    create_mode=CreateOrTruncate,
+  )
+}

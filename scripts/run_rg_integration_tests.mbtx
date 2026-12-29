@@ -1,0 +1,255 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+}
+----
+
+///|
+/// Runs ripgrep's own integration test suite (tests/*.rs in the ripgrep
+/// repository) against this port's `rg` binary.
+///
+/// Usage: moon run --target native scripts/run_rg_integration_tests.mbtx -- [native|wasm] [test filter...]
+///
+/// On wasm, the tests that cannot pass under WASI are skipped unless test
+/// filters are given (or RG_NO_SKIP=1). On all platforms: 10 need to spawn
+/// processes (decompression, --pre), 3 rely on stdin being detected as
+/// readable when no path is given, and 5 search symlinks with absolute
+/// targets, which wasmtime's sandbox refuses to read. Linux-only tests: 1 more
+/// needs a process, 5 expect memory maps (which WASI doesn't have), and 2 use
+/// file names that aren't valid UTF-8 (which WASI can't represent).
+///
+/// Requires a ripgrep checkout in .repos/ripgrep and a Rust toolchain that can
+/// build it (ripgrep 15.2 needs rustc >= 1.96; override with RG_TOOLCHAIN).
+
+///|
+let wasm_skip_tests : Array[String] = [
+  "misc::compressed_brotli", "misc::compressed_bzip2", "misc::compressed_failing_gzip",
+  "misc::compressed_gzip", "misc::compressed_lz4", "misc::compressed_lzma", "misc::compressed_xz",
+  "misc::compressed_zstd", "misc::preprocessing", "misc::preprocessing_glob", "binary::after_match1_stdin",
+  "multiline::stdin", "regression::r1223_no_dir_check_for_default_path", "misc::symlink_follow",
+  "regression::r137", "regression::r256", "regression::r256_j1", "regression::r1389_bad_symlinks_no_biscuit",
+  "misc::compressed_uncompress", "binary::mmap_after_nul_match", "binary::mmap_binary_flag",
+  "binary::mmap_match_explicit", "binary::mmap_match_implicit", "binary::mmap_match_multiple",
+  "regression::r210", "json::notutf8",
+]
+
+///|
+async fn find_repo_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(dir) => dir
+    None => "."
+  }
+  while true {
+    if @fs.exists(cur + "/moon.mod") && @fs.exists(cur + "/cmd/rg") {
+      return @fs.realpath(cur)
+    }
+    let parent = @path.Path(cur).dirname().to_string()
+    if parent == cur || parent == "" {
+      break
+    }
+    cur = parent
+  }
+  let fallback = match @env.current_dir() {
+    Some(dir) => dir
+    None => "."
+  }
+  @fs.realpath(fallback)
+}
+
+///|
+async fn find_in_path(name : String) -> String? {
+  guard @env.get_env_var("PATH") is Some(path_env) else { return None }
+  let delim = @path.delimiter.to_string()
+  for dir_view in path_env.split(delim) {
+    let dir = dir_view.to_owned()
+    if dir == "" {
+      continue
+    }
+    let candidate = @path.Path(dir).join(@path.Path(name)).to_string()
+    if @fs.exists(candidate) && @fs.can_execute(candidate) {
+      return Some(candidate)
+    }
+  }
+  None
+}
+
+///|
+fn non_empty_env(name : String) -> String? {
+  match @env.get_env_var(name) {
+    Some(v) if v != "" => Some(v)
+    _ => None
+  }
+}
+
+///|
+async fn find_latest_integration_bin(deps_dir : String) -> String {
+  let entries = @fs.readdir(deps_dir)
+  let mut best_path : String? = None
+  let mut best_mtime : @fs.Timestamp? = None
+  for name in entries {
+    if !name.has_prefix("integration-") || name.has_suffix(".d") {
+      continue
+    }
+    let full = deps_dir + "/" + name
+    if @fs.kind(full) != Regular || !@fs.can_execute(full) {
+      continue
+    }
+    let mt = @fs.mtime(full)
+    match best_mtime {
+      None => {
+        best_path = Some(full)
+        best_mtime = Some(mt)
+      }
+      Some(prev) =>
+        if mt.compare(prev) > 0 {
+          best_path = Some(full)
+          best_mtime = Some(mt)
+        }
+    }
+  }
+  match best_path {
+    Some(p) => p
+    None => {
+      @stdio.stderr.text.write(
+        "could not locate built ripgrep integration test binary in " +
+        deps_dir +
+        "\n",
+      )
+      @env.exit(1)
+    }
+  }
+}
+
+///|
+fn main {
+  let raw_args = @env.args()
+  if raw_args.length() > 1 && (raw_args[1] == "-h" || raw_args[1] == "--help") {
+    println(
+      "Usage: moon run --target native scripts/run_rg_integration_tests.mbtx -- [native|wasm] [test filter...]",
+    )
+    return
+  }
+  let target = if raw_args.length() > 1 { raw_args[1] } else { "native" }
+  if target != "native" && target != "wasm" {
+    @stdio.stderr.text.write("unknown target: " + target + "\n")
+    @env.exit(1)
+  }
+  let filter_args : Array[String] = []
+  for i = 2; i < raw_args.length(); i = i + 1 {
+    filter_args.push(raw_args[i])
+  }
+  let root = find_repo_root()
+  let toolchain = match non_empty_env("RG_TOOLCHAIN") {
+    Some(v) => v
+    None => "+1.97.1"
+  }
+  let tdir = match non_empty_env("RG_TEST_TARGET_DIR") {
+    Some(v) => v
+    None => root + "/_build/rg-integration"
+  }
+  let cargo_res = @process.run(
+    "cargo",
+    [
+      toolchain, "test", "--release", "--no-run", "--test", "integration", "--target-dir",
+      tdir,
+    ],
+    cwd=root + "/.repos/ripgrep",
+    stdout=Discard,
+    stderr=Discard,
+    accepted_exit_code=_ => true,
+  )
+  if cargo_res.exit_code != 0 {
+    @stdio.stderr.text.write("failed to build ripgrep's integration tests\n")
+    @env.exit(1)
+  }
+  let testbin = find_latest_integration_bin(tdir + "/release/deps")
+  let extra_env : Map[String, String] = Map([])
+  if target == "native" {
+    @process.run(
+      "moon",
+      ["build", "--release", "--target", "native", "cmd/rg"],
+      cwd=root,
+      stdout=Discard,
+      stderr=Inherit,
+      accepted_exit_code=code => code == 0,
+    )
+    |> ignore
+    extra_env["CARGO_BIN_EXE_rg"] = root +
+      "/_build/native/release/build/cmd/rg/rg.exe"
+  } else {
+    if find_in_path("wasmtime") is None {
+      @stdio.stderr.text.write(
+        "wasmtime is required to run the wasm integration tests\n",
+      )
+      @env.exit(1)
+    }
+    // Test the optimized module (see scripts/build_wasm.mbtx).
+    let build_res = @process.run(
+      "moon",
+      ["run", "--target", "native", "scripts/build_wasm.mbtx"],
+      cwd=root,
+      stdout=Collect,
+      stderr=Inherit,
+      accepted_exit_code=code => code == 0,
+    )
+    let opt_wasm = build_res.stdout_text().trim().to_owned()
+    extra_env["CARGO_BIN_EXE_rg"] = root + "/" + opt_wasm
+    // The test harness runs the binary through `qemu-<arch>` whenever
+    // CROSS_RUNNER is set (see cross_runner in tests/util.rs), so provide a
+    // shim with that name that runs the module under wasmtime instead.
+    let bindir = tdir + "/wasm-runner-bin"
+    @fs.mkdir(bindir, recursive=true, allow_existing=true)
+    let uname_res = @process.run(
+      "uname",
+      ["-m"],
+      stdout=Collect,
+      stderr=Inherit,
+      accepted_exit_code=code => code == 0,
+    )
+    let raw_arch = uname_res.stdout_text().trim().to_owned()
+    let arch = if raw_arch == "arm64" { "aarch64" } else { raw_arch }
+    let shim_path = bindir + "/qemu-" + arch
+    @fs.write_text(
+      shim_path,
+      "#!/bin/sh\nexec wasmtime run -S inherit-env=y --dir . --dir /::/ \"$@\"\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.chmod(shim_path, 0o755)
+    let cur_path = match @env.get_env_var("PATH") {
+      Some(p) => p
+      None => ""
+    }
+    extra_env["PATH"] = bindir + ":" + cur_path
+    extra_env["CROSS_RUNNER"] = "wasmtime"
+  }
+  let test_args : Array[String] = []
+  for a in filter_args {
+    test_args.push(a)
+  }
+  if target == "wasm" &&
+    filter_args.is_empty() &&
+    non_empty_env("RG_NO_SKIP") is None {
+    for t in wasm_skip_tests {
+      test_args.push("--skip")
+      test_args.push(t)
+    }
+    test_args.push("--exact")
+  }
+  let res = @process.run(
+    testbin,
+    test_args,
+    cwd=root,
+    extra_env~,
+    stdin=Inherit,
+    stdout=Inherit,
+    stderr=Inherit,
+    accepted_exit_code=_ => true,
+  )
+  if res.exit_code != 0 {
+    @env.exit(res.exit_code)
+  }
+}
