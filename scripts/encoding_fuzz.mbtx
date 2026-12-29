@@ -1,0 +1,177 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/random",
+  "moonbitlang/core/string",
+}
+----
+
+///|
+/// Differential fuzzing of transcoding against a reference ripgrep binary.
+///
+/// Usage:
+///   moon run --target native scripts/encoding_fuzz.mbtx -- <reference rg> <port rg> [seed] [cases per encoding]
+///
+/// Feeds random byte strings built from tricky pieces (BOMs and their
+/// fragments, truncated multi-byte sequences, surrogates) through
+/// `rg -E <enc> -a --passthru -N ''` with both binaries and reports any
+/// difference in output or exit status.
+
+///|
+let encodings : Array[String?] = [
+  None,
+  Some("utf-8"),
+  Some("utf-16le"),
+  Some("utf-16be"),
+  Some("big5"),
+  Some("shift_jis"),
+  Some("euc-kr"),
+  Some("euc-jp"),
+  Some("gbk"),
+  Some("gb18030"),
+  Some("iso-2022-jp"),
+  Some("windows-1252"),
+  Some("latin1"),
+  Some("koi8-r"),
+  Some("x-user-defined"),
+]
+
+///|
+let pieces : Array[Bytes] = [
+  b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff", b"\xef\xbb", b"\xff", b"\xfe", b"\xd8\x00",
+  b"\x00\xd8", b"\xdc\x00", b"\x00\xdc", b"\xe2\x82", b"\xe2\x82\xac", b"\xf0\x9f\x98",
+  b"\x81", b"\xe8", b"\x84Y", b"\xa4\x40", b"\x8f\xa1", b"\x1b$B", b"\x1b(B", b"\x1b",
+  b"a", b"b", b"\n", b"\r\n", b"\x00", b"\x80", b"\xc3\xa9", b"\x30", b"\xa1\xa1",
+]
+
+///|
+fn format_bytes(bs : Bytes) -> String {
+  let sb = StringBuilder()
+  sb.write_string("b\"")
+  for b in bs {
+    let v = b.to_int()
+    if v >= 0x20 && v < 0x7F && v != 0x22 && v != 0x5C {
+      sb.write_char(Int32::unsafe_to_char(v))
+    } else if v == 0x0A {
+      sb.write_string("\\n")
+    } else if v == 0x0D {
+      sb.write_string("\\r")
+    } else if v == 0x09 {
+      sb.write_string("\\t")
+    } else if v == 0x22 {
+      sb.write_string("\\\"")
+    } else if v == 0x5C {
+      sb.write_string("\\\\")
+    } else {
+      let hex = "0123456789abcdef"
+      sb.write_string("\\x")
+      sb.write_char(Int32::unsafe_to_char(hex[v >> 4].to_int()))
+      sb.write_char(Int32::unsafe_to_char(hex[v & 0xF].to_int()))
+    }
+  }
+  sb.write_char('"')
+  sb.to_string()
+}
+
+///|
+async fn run_with_input(
+  bin : String,
+  args : Array[String],
+  data : Bytes,
+) -> (Int32, Bytes, Bytes) {
+  let (pin, writer) = @process.write_to_process()
+  let mut result : @process.ProcessResult? = None
+  @async.with_task_group(group => {
+    group.spawn_bg(() => {
+      defer writer.close()
+      writer.write(data)
+    })
+    let res = @process.run(
+      bin,
+      args,
+      stdin=Shared(pin),
+      stdout=Collect,
+      stderr=Collect,
+      accepted_exit_code=_ => true,
+    )
+    pin.close()
+    result = Some(res)
+  })
+  guard result is Some(res) else { abort("unreachable") }
+  (res.exit_code, res.stdout_binary(), res.stderr_binary())
+}
+
+///|
+fn main {
+  let args = @env.args()
+  if args.length() > 1 && (args[1] == "-h" || args[1] == "--help") {
+    println(
+      "Usage: moon run --target native scripts/encoding_fuzz.mbtx -- <reference rg> <port rg> [seed] [cases per encoding]",
+    )
+    return
+  }
+  if args.length() < 3 {
+    @stdio.stderr.text.write(
+      "Usage: moon run --target native scripts/encoding_fuzz.mbtx -- <reference rg> <port rg> [seed] [cases per encoding]\n",
+    )
+    @env.exit(1)
+  }
+  let ref_bin = args[1]
+  let port_bin = args[2]
+  let seed : UInt64 = if args.length() > 3 {
+    @string.parse_int64(args[3]).reinterpret_as_uint64()
+  } else {
+    1UL
+  }
+  let cases_per_enc : Int32 = if args.length() > 4 {
+    @string.parse_int(args[4])
+  } else {
+    150
+  }
+  let rng = @random.Rand::pcg(seed, 0x9e3779b97f4a7c15UL)
+  let mut diffs : Int32 = 0
+  let mut total : Int32 = 0
+  for enc in encodings {
+    for _ in 0..<cases_per_enc {
+      let n_pieces = rng.int(limit=7)
+      let buf = Buffer()
+      for _ in 0..<n_pieces {
+        let idx = rng.int(limit=pieces.length())
+        buf.write_bytesview(pieces[idx])
+      }
+      let data = buf.to_bytes()
+      let cmd_args : Array[String] = []
+      match enc {
+        Some(e) => {
+          cmd_args.push("-E")
+          cmd_args.push(e)
+        }
+        None => ()
+      }
+      cmd_args.push("--no-config")
+      cmd_args.push("-a")
+      cmd_args.push("--passthru")
+      cmd_args.push("-N")
+      cmd_args.push("")
+      let (r_code, r_out, r_err) = run_with_input(ref_bin, cmd_args, data)
+      let (n_code, n_out, n_err) = run_with_input(port_bin, cmd_args, data)
+      total += 1
+      if r_code != n_code || r_out != n_out || r_err != n_err {
+        diffs += 1
+        if diffs <= 12 {
+          let enc_label = match enc {
+            Some(e) => e
+            None => "None"
+          }
+          println(
+            "DIFF \{enc_label} \{format_bytes(data)}\n   rg  : \{r_code} \{format_bytes(r_out)} \{format_bytes(r_err)}\n   ours: \{n_code} \{format_bytes(n_out)} \{format_bytes(n_err)}",
+          )
+        }
+      }
+    }
+  }
+  println("\{diffs} diffs / \{total}")
+}

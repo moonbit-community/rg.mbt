@@ -1,0 +1,644 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+}
+----
+
+///|
+/// Extracts ripgrep's flag metadata from crates/core/flags/defs.rs into
+/// MoonBit data (core/flag_defs_data.mbt).
+///
+/// Usage:
+///   moon run --target native scripts/gen_flag_defs.mbtx -- <path-to-ripgrep/crates/core/flags/defs.rs> <out.mbt>
+
+///|
+struct FlagMeta {
+  is_switch : Bool
+  short : Char?
+  long : String
+  aliases : Array[String]
+  negated : String?
+  doc_var : String?
+  category : String
+  short_doc : String
+  long_doc : String
+  choices : Array[String]
+  completion : String
+}
+
+///|
+fn is_ident_char(c : Char) -> Bool {
+  (c >= 'a' && c <= 'z') ||
+  (c >= 'A' && c <= 'Z') ||
+  (c >= '0' && c <= '9') ||
+  c == '_'
+}
+
+///|
+fn is_ws(c : Char) -> Bool {
+  c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+///|
+fn chars_slice(chars : Array[Char], start : Int32, end : Int32) -> String {
+  let sb = StringBuilder()
+  for i = start; i < end; i = i + 1 {
+    sb.write_char(chars[i])
+  }
+  sb.to_string()
+}
+
+///|
+fn match_lit(chars : Array[Char], pos : Int32, lit : String) -> Bool {
+  let pat = lit.to_array()
+  if pos + pat.length() > chars.length() {
+    return false
+  }
+  for i = 0; i < pat.length(); i = i + 1 {
+    if chars[pos + i] != pat[i] {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn find_lit(chars : Array[Char], from : Int32, lit : String) -> Int32? {
+  let pat = lit.to_array()
+  let limit = chars.length() - pat.length()
+  let mut i = from
+  while i <= limit {
+    let mut ok = true
+    for j = 0; j < pat.length(); j = j + 1 {
+      if chars[i + j] != pat[j] {
+        ok = false
+        break
+      }
+    }
+    if ok {
+      return Some(i)
+    }
+    i += 1
+  }
+  None
+}
+
+///|
+fn skip_ws(chars : Array[Char], pos : Int32) -> Int32 {
+  let mut i = pos
+  while i < chars.length() && is_ws(chars[i]) {
+    i += 1
+  }
+  i
+}
+
+///|
+fn parse_rust_string(
+  chars : Array[Char],
+  start : Int32,
+) -> (String, Int32) raise {
+  let mut i = start
+  if match_lit(chars, i, "r#\"") {
+    guard find_lit(chars, i + 3, "\"#") is Some(j) else {
+      fail("unterminated raw string r#\" at \{i}")
+    }
+    return (chars_slice(chars, i + 3, j), j + 2)
+  }
+  if match_lit(chars, i, "r\"") {
+    guard find_lit(chars, i + 2, "\"") is Some(j) else {
+      fail("unterminated raw string r\" at \{i}")
+    }
+    return (chars_slice(chars, i + 2, j), j + 1)
+  }
+  if match_lit(chars, i, "b\"") {
+    i += 1
+  }
+  if i >= chars.length() || chars[i] != '"' {
+    fail("expected '\"' at \{i}")
+  }
+  let sb = StringBuilder()
+  let mut j = i + 1
+  while j < chars.length() {
+    let c = chars[j]
+    if c == '"' {
+      return (sb.to_string(), j + 1)
+    }
+    if c == '\\' {
+      let n = chars[j + 1]
+      if n == '\n' {
+        j += 2
+        while j < chars.length() && is_ws(chars[j]) {
+          j += 1
+        }
+        continue
+      }
+      if n == 'n' {
+        sb.write_char('\n')
+        j += 2
+        continue
+      } else if n == 'r' {
+        sb.write_char('\r')
+        j += 2
+        continue
+      } else if n == 't' {
+        sb.write_char('\t')
+        j += 2
+        continue
+      } else if n == '\\' {
+        sb.write_char('\\')
+        j += 2
+        continue
+      } else if n == '0' {
+        sb.write_char('\u{0}')
+        j += 2
+        continue
+      } else if n == '"' {
+        sb.write_char('"')
+        j += 2
+        continue
+      } else if n == '\'' {
+        sb.write_char('\'')
+        j += 2
+        continue
+      } else if n == 'x' {
+        let hex = chars_slice(chars, j + 2, j + 4)
+        sb.write_char(Int32::unsafe_to_char(@string.parse_int(hex, radix=16)))
+        j += 4
+        continue
+      } else if n == 'u' {
+        guard find_lit(chars, j + 3, "}") is Some(k) else {
+          fail("unterminated \\u escape at \{j}")
+        }
+        let hex = chars_slice(chars, j + 3, k)
+        sb.write_char(Int32::unsafe_to_char(@string.parse_int(hex, radix=16)))
+        j = k + 1
+        continue
+      } else {
+        fail("bad escape \\\{n}")
+      }
+    }
+    sb.write_char(c)
+    j += 1
+  }
+  fail("unterminated string literal at \{start}")
+}
+
+///|
+fn to_hex_lower(n : Int32) -> String {
+  if n == 0 {
+    return "0"
+  }
+  let digits = "0123456789abcdef"
+  let buf : Array[Char] = []
+  let mut v = n
+  while v > 0 {
+    buf.push(Int32::unsafe_to_char(digits[v & 0xF].to_int()))
+    v = v >> 4
+  }
+  let sb = StringBuilder()
+  for i = buf.length() - 1; i >= 0; i = i - 1 {
+    sb.write_char(buf[i])
+  }
+  sb.to_string()
+}
+
+///|
+fn mbt_str(s : String) -> String {
+  let sb = StringBuilder()
+  sb.write_char('"')
+  for ch in s {
+    let o = ch.to_int()
+    if ch == '\\' {
+      sb.write_string("\\\\")
+    } else if ch == '"' {
+      sb.write_string("\\\"")
+    } else if ch == '\n' {
+      sb.write_string("\\n")
+    } else if ch == '\r' {
+      sb.write_string("\\r")
+    } else if ch == '\t' {
+      sb.write_string("\\t")
+    } else if o < 0x20 || o == 0x7F {
+      sb.write_string("\\u{\{to_hex_lower(o)}}")
+    } else {
+      sb.write_char(ch)
+    }
+  }
+  sb.write_char('"')
+  sb.to_string()
+}
+
+///|
+fn extract_order(chars : Array[Char]) -> Array[String] raise {
+  guard find_lit(chars, 0, "pub(super) const FLAGS") is Some(start) else {
+    fail("could not find 'pub(super) const FLAGS'")
+  }
+  guard find_lit(chars, start, "];") is Some(end) else {
+    fail("could not find '];' after FLAGS")
+  }
+  let slice = chars_slice(chars, start, end)
+  let order : Array[String] = []
+  for line_view in slice.split("\n") {
+    let line = line_view.trim()
+    if line.has_prefix("&") {
+      let rest = line[1:]
+      let cs = rest.to_owned().to_array()
+      let mut i = 0
+      while i < cs.length() && is_ident_char(cs[i]) {
+        i += 1
+      }
+      if i > 0 && i < cs.length() && cs[i] == ',' {
+        order.push(chars_slice(cs, 0, i))
+      }
+    }
+  }
+  order
+}
+
+///|
+fn block_of(chars : Array[Char], name : String) -> Array[Char] raise {
+  let needle = "impl Flag for \{name} {"
+  guard find_lit(chars, 0, needle) is Some(pos) else {
+    fail("could not find '\{needle}'")
+  }
+  let start = pos + needle.to_array().length()
+  let mut depth : Int32 = 1
+  let mut i = start
+  while depth > 0 && i < chars.length() {
+    let c = chars[i]
+    if c == '"' || match_lit(chars, i, "r\"") || match_lit(chars, i, "r#\"") {
+      if c == 'r' && i > 0 && is_ident_char(chars[i - 1]) {
+        i += 1
+        continue
+      }
+      let (_, next) = parse_rust_string(chars, i)
+      i = next
+      continue
+    }
+    if c == '\'' && i + 2 < chars.length() && chars[i + 2] == '\'' {
+      i += 3
+      continue
+    }
+    if c == '{' {
+      depth += 1
+    } else if c == '}' {
+      depth -= 1
+    }
+    i += 1
+  }
+  let out : Array[Char] = []
+  for k = start; k < i - 1; k = k + 1 {
+    out.push(chars[k])
+  }
+  out
+}
+
+///|
+fn find_method(body : Array[Char], name : String) -> Array[Char]? {
+  let needle = "fn \{name}(&self)"
+  guard find_lit(body, 0, needle) is Some(pos) else { return None }
+  let mut i = pos + needle.to_array().length()
+  while i < body.length() && body[i] != '{' {
+    i += 1
+  }
+  if i >= body.length() {
+    return None
+  }
+  let out : Array[Char] = []
+  for k = i + 1; k < body.length(); k = k + 1 {
+    out.push(body[k])
+  }
+  Some(out)
+}
+
+///|
+fn extract_quoted_strings(
+  chars : Array[Char],
+  start : Int32,
+  end : Int32,
+) -> Array[String] {
+  let out : Array[String] = []
+  let mut i = start
+  while i < end {
+    if chars[i] == '"' {
+      let sb = StringBuilder()
+      i += 1
+      while i < end && chars[i] != '"' {
+        sb.write_char(chars[i])
+        i += 1
+      }
+      out.push(sb.to_string())
+      i += 1
+    } else {
+      i += 1
+    }
+  }
+  out
+}
+
+///|
+fn parse_bracket_strings(rest : Array[Char]) -> Array[String]? {
+  let i = skip_ws(rest, 0)
+  if !match_lit(rest, i, "&[") {
+    return None
+  }
+  guard find_lit(rest, i + 2, "]") is Some(end) else { return None }
+  Some(extract_quoted_strings(rest, i + 2, end))
+}
+
+///|
+fn parse_some_str(rest : Array[Char]) -> String? {
+  let i = skip_ws(rest, 0)
+  if !match_lit(rest, i, "Some(\"") {
+    return None
+  }
+  let start = i + 6
+  guard find_lit(rest, start, "\")") is Some(end) else { return None }
+  Some(chars_slice(rest, start, end))
+}
+
+///|
+fn parse_enum_variant(rest : Array[Char], prefix : String) -> String? {
+  let i = skip_ws(rest, 0)
+  if !match_lit(rest, i, prefix) {
+    return None
+  }
+  let start = i + prefix.to_array().length()
+  let mut end = start
+  while end < rest.length() && is_ident_char(rest[end]) {
+    end += 1
+  }
+  if end > start {
+    Some(chars_slice(rest, start, end))
+  } else {
+    None
+  }
+}
+
+///|
+async fn load_hyperlink_aliases(src_path : String) -> Array[String] {
+  let aliases_path = src_path.replace(
+    old="core/flags/defs.rs",
+    new="printer/src/hyperlink/aliases.rs",
+  )
+  let asrc = @fs.read_text(aliases_path)
+  let chars = asrc.to_array()
+  guard find_lit(chars, 0, "HYPERLINK_PATTERN_ALIASES") is Some(pos) else {
+    fail("could not find HYPERLINK_PATTERN_ALIASES in " + aliases_path)
+  }
+  let entries : Array[(Int32, Int32, String)] = []
+  let mut i = pos
+  while i < chars.length() {
+    let mut is_prio = false
+    let mut matched_len = 0
+    if match_lit(chars, i, "prioritized_alias(") &&
+      (i == 0 || !is_ident_char(chars[i - 1])) {
+      is_prio = true
+      matched_len = 18
+    } else if match_lit(chars, i, "alias(") &&
+      (i == 0 || !is_ident_char(chars[i - 1])) {
+      is_prio = false
+      matched_len = 6
+    }
+    if matched_len > 0 {
+      let mut j = skip_ws(chars, i + matched_len)
+      let mut prio : Int32 = 32767
+      if is_prio {
+        let d_start = j
+        while j < chars.length() && chars[j] >= '0' && chars[j] <= '9' {
+          j += 1
+        }
+        if j > d_start {
+          prio = @string.parse_int(chars_slice(chars, d_start, j))
+          j = skip_ws(chars, j)
+          if j < chars.length() && chars[j] == ',' {
+            j = skip_ws(chars, j + 1)
+          }
+        }
+      }
+      if j < chars.length() && chars[j] == '"' {
+        let s_start = j + 1
+        let mut s_end = s_start
+        while s_end < chars.length() && chars[s_end] != '"' {
+          s_end += 1
+        }
+        let name = chars_slice(chars, s_start, s_end)
+        entries.push((prio, entries.length(), name))
+        i = s_end + 1
+        continue
+      }
+    }
+    i += 1
+  }
+  entries.sort_by((a, b) => {
+    let c = a.0.compare(b.0)
+    if c != 0 {
+      c
+    } else {
+      a.1.compare(b.1)
+    }
+  })
+  let result : Array[String] = []
+  for e in entries {
+    result.push(e.2)
+  }
+  result
+}
+
+///|
+async fn str_method(
+  body : Array[Char],
+  name : String,
+  src_path : String,
+) -> String? {
+  guard find_method(body, name) is Some(rest) else { return None }
+  let start = skip_ws(rest, 0)
+  if match_lit(rest, start, "static DOC") {
+    // The --hyperlink-format docs are computed from the alias table.
+    let pieces : Array[String] = []
+    let mut i = start
+    while pieces.length() < 2 {
+      guard find_lit(rest, i, "r#\"") is Some(k) else { break }
+      let (v, next) = parse_rust_string(rest, k)
+      pieces.push(v)
+      i = next
+    }
+    let names = load_hyperlink_aliases(src_path)
+    let mid = StringBuilder()
+    for idx = 0; idx < names.length(); idx = idx + 1 {
+      let sep = if idx < names.length() - 1 { ", " } else { "." }
+      mid.write_string("\\fB\{names[idx]}\\fP\{sep}")
+    }
+    return Some(pieces[0] + mid.to_string() + pieces[1])
+  }
+  let (v, _) = parse_rust_string(rest, start)
+  Some(v)
+}
+
+///|
+fn main {
+  let args = @env.args()
+  if args.length() > 1 && (args[1] == "-h" || args[1] == "--help") {
+    println(
+      "Usage: moon run --target native scripts/gen_flag_defs.mbtx -- <path-to-ripgrep/crates/core/flags/defs.rs> <out.mbt>",
+    )
+    return
+  }
+  if args.length() < 3 {
+    @stdio.stderr.text.write(
+      "Usage: moon run --target native scripts/gen_flag_defs.mbtx -- <path-to-ripgrep/crates/core/flags/defs.rs> <out.mbt>\n",
+    )
+    @env.exit(1)
+  }
+  let src_path = args[1]
+  let out_path = args[2]
+  let src = @fs.read_text(src_path)
+  let chars = src.to_array()
+  let order = extract_order(chars)
+  let flags : Array[FlagMeta] = []
+  for name in order {
+    let b = block_of(chars, name)
+    let is_switch = match find_method(b, "is_switch") {
+      Some(rest) => match_lit(rest, skip_ws(rest, 0), "true")
+      None => false
+    }
+    let short : Char? = match find_method(b, "name_short") {
+      Some(rest) => {
+        let i = skip_ws(rest, 0)
+        if match_lit(rest, i, "Some(b'") &&
+          i + 10 <= rest.length() &&
+          rest[i + 8] == '\'' &&
+          rest[i + 9] == ')' {
+          Some(rest[i + 7])
+        } else {
+          None
+        }
+      }
+      None => None
+    }
+    guard str_method(b, "name_long", src_path) is Some(long) else {
+      fail("missing name_long for " + name)
+    }
+    let aliases : Array[String] = match find_method(b, "aliases") {
+      Some(rest) =>
+        match parse_bracket_strings(rest) {
+          Some(arr) => arr
+          None => []
+        }
+      None => []
+    }
+    let negated : String? = match find_method(b, "name_negated") {
+      Some(rest) => parse_some_str(rest)
+      None => None
+    }
+    let doc_var : String? = match find_method(b, "doc_variable") {
+      Some(rest) => parse_some_str(rest)
+      None => None
+    }
+    let category = match find_method(b, "doc_category") {
+      Some(rest) =>
+        match parse_enum_variant(rest, "Category::") {
+          Some(cat) => cat
+          None => fail("missing Category:: for " + name)
+        }
+      None => fail("missing doc_category for " + name)
+    }
+    guard str_method(b, "doc_short", src_path) is Some(short_doc) else {
+      fail("missing doc_short for " + name)
+    }
+    guard str_method(b, "doc_long", src_path) is Some(long_doc) else {
+      fail("missing doc_long for " + name)
+    }
+    let choices : Array[String] = match find_method(b, "doc_choices") {
+      Some(rest) =>
+        match parse_bracket_strings(rest) {
+          Some(arr) => arr
+          None => {
+            let limit = if rest.length() < 400 { rest.length() } else { 400 }
+            let prefix = chars_slice(rest, 0, limit)
+            if prefix.contains("hyperlink_aliases") {
+              load_hyperlink_aliases(src_path)
+            } else {
+              fail("unknown doc_choices for " + name)
+            }
+          }
+        }
+      None => []
+    }
+    let completion = match find_method(b, "completion_type") {
+      Some(rest) =>
+        match parse_enum_variant(rest, "CompletionType::") {
+          Some(c) => c
+          None => "Other"
+        }
+      None => "Other"
+    }
+    flags.push({
+      is_switch,
+      short,
+      long,
+      aliases,
+      negated,
+      doc_var,
+      category,
+      short_doc,
+      long_doc,
+      choices,
+      completion,
+    })
+  }
+  let out = StringBuilder()
+  out.write_string(
+    "// Generated by scripts/gen_flag_defs.mbtx from ripgrep's\n",
+  )
+  out.write_string("// crates/core/flags/defs.rs. DO NOT EDIT.\n\n")
+  out.write_string(
+    "///|\n/// All flags, in the same order as ripgrep's `FLAGS`.\n",
+  )
+  out.write_string("pub let flag_defs : Array[FlagDef] = [\n")
+  for f in flags {
+    out.write_string("  {\n")
+    out.write_string("    is_switch: \{f.is_switch},\n")
+    match f.short {
+      Some(ch) => out.write_string("    name_short: Some('\{ch}'),\n")
+      None => out.write_string("    name_short: None,\n")
+    }
+    out.write_string("    name_long: \{mbt_str(f.long)},\n")
+    out.write_string("    aliases: [")
+    for i = 0; i < f.aliases.length(); i = i + 1 {
+      if i > 0 {
+        out.write_string(", ")
+      }
+      out.write_string(mbt_str(f.aliases[i]))
+    }
+    out.write_string("],\n")
+    match f.negated {
+      Some(neg) =>
+        out.write_string("    name_negated: Some(\{mbt_str(neg)}),\n")
+      None => out.write_string("    name_negated: None,\n")
+    }
+    match f.doc_var {
+      Some(v) => out.write_string("    doc_variable: Some(\{mbt_str(v)}),\n")
+      None => out.write_string("    doc_variable: None,\n")
+    }
+    out.write_string("    doc_category: \{f.category},\n")
+    out.write_string("    doc_short: \{mbt_str(f.short_doc)},\n")
+    out.write_string("    doc_long: \{mbt_str(f.long_doc)},\n")
+    out.write_string("    doc_choices: [")
+    for i = 0; i < f.choices.length(); i = i + 1 {
+      if i > 0 {
+        out.write_string(", ")
+      }
+      out.write_string(mbt_str(f.choices[i]))
+    }
+    out.write_string("],\n")
+    out.write_string("    completion_type: \{f.completion},\n")
+    out.write_string("  },\n")
+  }
+  out.write_string("]\n")
+  @fs.write_text(out_path, out.to_string(), create_mode=CreateOrTruncate)
+  println("extracted \{flags.length()} flags")
+}

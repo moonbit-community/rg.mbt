@@ -90,7 +90,7 @@ jobs:
           git -C .repos/ripgrep checkout -q FETCH_HEAD
 
       - name: Integration tests (native)
-        run: scripts/run_rg_integration_tests.sh native
+        run: moon run --target native scripts/run_rg_integration_tests.mbtx -- native
 
       - name: Integration tests (wasm, wasmtime)
-        run: scripts/run_rg_integration_tests.sh wasm
+        run: moon run --target native scripts/run_rg_integration_tests.mbtx -- wasm
