@@ -12,7 +12,8 @@ fn get_gitignore() -> @ignore.Gitignore raise {
 }
 
 ///|
-test "panic test_path_should_be_under_root" {
+#panic
+test "test_path_should_be_under_root" {
   let gitignore = get_gitignore() catch { _ => return }
   let path = "/tmp/some_file"
   gitignore.matched_path_or_any_parents(path, false) |> ignore

@@ -396,7 +396,8 @@ test "walk/from_iter" {
 // This should always panic and never hang.
 //
 // Ref: https://github.com/BurntSushi/ripgrep/issues/3009
-test "panic walk/panic_in_parallel" {
+#panic
+test "walk/panic_in_parallel" {
   let td = TempDir::new("walk-panic_in_parallel")
   wfile(td.join("foo.txt"), "")
   WalkBuilder::new(td.path())
@@ -408,7 +409,8 @@ test "panic walk/panic_in_parallel" {
 ///|
 // This should always panic and never hang. The first call to the visitor
 // builder is used while processing the root paths.
-test "panic walk/panic_in_parallel_builder" {
+#panic
+test "walk/panic_in_parallel_builder" {
   let td = TempDir::new("walk-panic_in_parallel_builder")
   wfile(td.join("foo.txt"), "")
   let mut builds = 0
